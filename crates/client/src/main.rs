@@ -1217,7 +1217,8 @@ impl App {
                             .map(|l| Line::from(format!("│ {}", l)).left_aligned())
                             .collect();
 
-                        lines.push(Line::from(format!("     {}", sender)).italic().dim().left_aligned());
+                        lines.push(Line::from(format!("  ──{}", sender)).italic().dim().left_aligned());
+                        lines.push(Line::from(""));
                         lines
                     })
                     .collect::<Vec<Line>>(),
