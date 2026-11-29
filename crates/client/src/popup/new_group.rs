@@ -92,6 +92,7 @@ impl Popup for NewGroupPopup {
                                 })
                                 .await?;
                             app.popup = None;
+                            return Ok(true);
                         }
                     } else if self.focus == NewGroupFocus::Search
                         && let Some(sel) = self.selection
