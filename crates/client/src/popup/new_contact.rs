@@ -131,7 +131,7 @@ impl Popup for NewContactPopup {
                 .borders(Borders::BOTTOM)
                 .title_bottom(Line::from(vec![
                     "── Search Users ".into(),
-                    "(Enter to select) ".italic().dim(),
+                    "(existing contacts hidden) ".italic().dim(),
                 ]))
                 .border_style(if self.focus == NewContactFocus::Search {
                     Style::new().cyan()
@@ -173,6 +173,19 @@ impl Popup for NewContactPopup {
             chunks[3],
         );
     }
+
+    fn add_loaded_users(&mut self, users: HashMap<Uuid, String>, contacts: &[User]) {
+        self.all = users;
+        self.all.retain(|k, _| {
+            !contacts
+                .iter()
+                .map(|f| f.id)
+                .collect::<Vec<Uuid>>()
+                .contains(k)
+        });
+        self.results = self.search(&self.search.lines().join(""), 0.65);
+    }
+
     async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<bool> {
         if let Event::Key(k) = event
             && k.is_press()
@@ -216,7 +229,10 @@ impl Popup for NewContactPopup {
                     }
                 }
                 KeyCode::Enter => {
-                    if let Some(sel) = self.selection {
+                    if let Some(sel) = self.selection
+                        && let display_name = self.name.lines().join("").trim().to_string()
+                        && !display_name.is_empty()
+                    {
                         let user = User {
                             id: sel,
                             username: self
@@ -224,7 +240,7 @@ impl Popup for NewContactPopup {
                                 .get(&sel)
                                 .cloned()
                                 .ok_or(anyhow!("User does not exist"))?,
-                            display_name: self.name.lines().join(""),
+                            display_name,
                         };
                         local_db::save_contact(user.clone(), &app.db).await?;
                         app.contacts.push(user);
@@ -254,11 +270,36 @@ impl Popup for NewContactPopup {
                     }
                     NewContactFocus::Search => {
                         self.search.input(event);
-                        self.results = app.search_contacts(&self.search.lines().join(""), 0.65);
+                        self.results = self.search(&self.search.lines().join(""), 0.65);
                     }
                 },
             };
         }
         Ok(false)
+    }
+}
+
+impl NewContactPopup {
+    fn search(&self, query: &str, thresh: f64) -> Vec<Uuid> {
+        let query = query.to_lowercase();
+        let query = query.trim();
+
+        if query.is_empty() {
+            return self.all.iter().map(|u| *u.0).collect();
+        }
+
+        let mut scored: Vec<_> = self
+            .all
+            .iter()
+            .map(|u| {
+                (
+                    u,
+                    strsim::jaro_winkler(&u.1.to_string().to_lowercase(), query),
+                )
+            })
+            .filter(|(_, score)| *score >= thresh)
+            .collect();
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        scored.into_iter().map(|(com, _)| *com.0).collect()
     }
 }

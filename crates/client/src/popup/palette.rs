@@ -13,7 +13,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
-use relay_common::User;
+use relay_common::{ClientProtocol, User};
 use strum::Display;
 use uuid::Uuid;
 
@@ -171,7 +171,7 @@ impl Popup for PalettePopup {
                 }
                 KeyCode::Enter => {
                     if let Some(sel) = self.selection {
-                        return Ok(sel.execute(app).unwrap_or_else(|err| {
+                        return Ok(sel.execute(app).await.unwrap_or_else(|err| {
                             app.popup = Some(Box::new(InfoPopup {
                                 title: "Error".to_string(),
                                 message: err.to_string(),
@@ -213,7 +213,7 @@ impl Command {
         vec![Self::NewDM, Self::NewGroup, Self::NewContact]
     }
 
-    pub fn execute(&self, app: &mut App) -> Result<bool> {
+    pub async fn execute(&self, app: &mut App) -> Result<bool> {
         match self {
             Command::NewDM => {
                 let mut search = Box::new(TextArea::default());
@@ -300,6 +300,7 @@ impl Command {
                     ]),
                 ));
                 search.set_cursor_style(Style::default());
+                app.tx.send(ClientProtocol::GetUsers).await?;
                 app.popup = Some(Box::new(super::new_contact::NewContactPopup {
                     name,
                     selection: None,

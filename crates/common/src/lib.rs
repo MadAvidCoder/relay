@@ -1,4 +1,7 @@
-use std::fmt::{self, Display, Formatter};
+use std::{
+    collections::HashMap,
+    fmt::{self, Display, Formatter},
+};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -141,6 +144,7 @@ pub enum ClientProtocol {
         mode: ConversationType,
     },
     GetConversations,
+    GetUsers,
     GetMessages {
         conversation_id: Uuid,
         limit: u32,
@@ -227,6 +231,10 @@ pub enum ServerProtocol {
     },
     ConversationCreated {
         conversation: Conversation,
+        timestamp: DateTime<Utc>,
+    },
+    AllUsers {
+        users: HashMap<Uuid, String>,
         timestamp: DateTime<Utc>,
     },
     NewMessage {

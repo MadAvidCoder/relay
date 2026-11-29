@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+
 use relay_common::User;
 use sqlx::{Error, PgPool};
+use uuid::Uuid;
 
 pub async fn create_user(
     pool: &PgPool,
@@ -16,6 +19,15 @@ pub async fn create_user(
     .execute(pool)
     .await?;
     Ok(User::new_with_id(id, username, display_name))
+}
+
+pub async fn get_users(pool: &PgPool) -> Result<HashMap<Uuid, String>, Error> {
+    Ok(sqlx::query!("SELECT id, username FROM users")
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(|u| (u.id, u.username))
+        .collect())
 }
 
 pub async fn get_user_by_id(pool: &PgPool, user_id: uuid::Uuid) -> Result<Option<User>, Error> {

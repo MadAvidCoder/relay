@@ -222,6 +222,28 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                                 }
                                             }
                                         },
+                                        ClientProtocol::GetUsers => {
+                                            if user_id.is_none() {
+                                                eprintln!("User is not authenticated. Cannot get users.");
+                                                socket.send(Message::Text(ServerProtocol::Error {code: ErrorCodes::NotAuthenticated, timestamp: chrono::Utc::now()}.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                    eprintln!("Error sending unauthenticated errror msg to client: {:?}", e);
+                                                });
+                                                continue;
+                                            }
+                                            match db::users::get_users(&state.db).await {
+                                                Ok(users) => {
+                                                    socket.send(Message::Text(ServerProtocol::AllUsers { users, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                        eprintln!("Error sending users to client: {:?}", e);
+                                                    });
+                                                }
+                                                Err(e) => {
+                                                    eprintln!("Error getting conversations from database: {:?}", e);
+                                                    socket.send(Message::Text(ServerProtocol::Error {code: ErrorCodes::InternalError, timestamp: chrono::Utc::now()}.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                        eprintln!("Error sending internal error to client: {:?}", e);
+                                                    });
+                                                }
+                                            }
+                                        }
                                         ClientProtocol::GetMessages { conversation_id, limit, after } => {
                                             if user_id.is_none() {
                                              eprintln!("User is not authenticated. Cannot get conversations.");

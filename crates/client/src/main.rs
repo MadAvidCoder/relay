@@ -323,6 +323,14 @@ impl App {
                     *active_conv = *selected_conv;
                 }
             }
+            ServerProtocol::AllUsers {
+                users,
+                timestamp: _,
+            } => {
+                if let Some(p) = &mut self.popup {
+                    p.add_loaded_users(users, &self.contacts);
+                }
+            }
             ServerProtocol::MessageHistory {
                 conversation_id,
                 messages,
