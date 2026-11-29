@@ -47,6 +47,7 @@ impl ConnectionManager {
         self.connections.get(&user_id)
     }
 
+    // TODO: activity statuses?
     pub fn is_online(&self, user_id: Uuid) -> bool {
         self.connections.contains_key(&user_id)
     }

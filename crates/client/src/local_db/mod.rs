@@ -28,6 +28,7 @@ pub async fn init() -> anyhow::Result<SqlitePool> {
     Ok(pool)
 }
 
+// TODO: View/Editing contacts
 pub async fn update_contact_name(
     id: Uuid,
     name: &str,
@@ -287,6 +288,7 @@ pub async fn get_conversation(
     }))
 }
 
+// TODO: Deleting, maybe?
 pub async fn delete_conversation(conv_id: &Uuid, pool: &SqlitePool) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "DELETE FROM conversations WHERE id = $1",

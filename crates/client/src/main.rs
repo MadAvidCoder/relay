@@ -36,13 +36,6 @@ enum InboundMessage {
 }
 
 #[derive(Debug, PartialEq)]
-enum InputModes {
-    Drafting,
-    Shortcutting,
-    Searching,
-}
-
-#[derive(Debug, PartialEq)]
 enum LoginFields {
     Username,
     Password,
@@ -103,7 +96,6 @@ struct App {
     messages: HashMap<Uuid, Vec<Message>>,
     contacts: Vec<User>,
     db: SqlitePool,
-    input_mode: InputModes,
     tx: mpsc::Sender<ClientProtocol>,
     rx: mpsc::Receiver<InboundMessage>,
     screen: Screens,
@@ -126,7 +118,6 @@ impl App {
             popup: None,
             rx,
             tx,
-            input_mode: InputModes::Drafting,
             messages: HashMap::new(),
             conversations: Vec::new(),
             connection_status: ConnectionStatus::Disconnected,
@@ -625,7 +616,7 @@ impl App {
                             *scroll = scroll.position(row_pos - *conv_height + 1);
                         }
                     };
-                } else if self.input_mode == InputModes::Drafting && *focus == FocusPoints::Draft {
+                } else if *focus == FocusPoints::Draft {
                     draft.input(event);
                 }
             }

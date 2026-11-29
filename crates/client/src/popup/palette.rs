@@ -17,6 +17,7 @@ use relay_common::{ClientProtocol, User};
 use strum::Display;
 use uuid::Uuid;
 
+// TODO: Implement searching
 #[derive(Debug)]
 pub enum CommandMode {
     Search,
@@ -280,7 +281,7 @@ impl Command {
                         ),
                 );
                 search.set_cursor_style(Style::default());
-                
+
                 let me = if let Screens::Main { user, .. } = &app.screen {
                     user.id
                 } else {

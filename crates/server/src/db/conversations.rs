@@ -65,6 +65,7 @@ pub async fn create_conversation(
     })
 }
 
+// TODO: Adding users to convs
 pub async fn add_user_to_conversation(
     pool: &PgPool,
     conversation_id: Uuid,

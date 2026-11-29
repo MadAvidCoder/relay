@@ -69,6 +69,7 @@ pub async fn get_messages_by_conversation_id(
     }
 }
 
+// TODO: Editing and deleting messages
 pub async fn update_message(pool: &PgPool, message: Message, user_id: Uuid) -> Result<(), Error> {
     sqlx::query!(
         "UPDATE messages SET content = $1, edited_at = NOW() WHERE id = $2 AND sender_id = $3",
@@ -92,6 +93,8 @@ pub async fn delete_message(pool: &PgPool, message_id: Uuid, user_id: Uuid) -> R
     Ok(())
 }
 
+// TODO: MEssage searching
+// TODO: Pagination and better caching/lazy loading
 pub async fn get_messages_since(
     pool: &PgPool,
     conversation_id: Uuid,
@@ -129,3 +132,5 @@ pub async fn get_latest_message(
     .fetch_optional(pool)
     .await
 }
+
+// TODO: reactions ?
