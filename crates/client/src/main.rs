@@ -106,7 +106,7 @@ struct App {
     tx: mpsc::Sender<ClientProtocol>,
     rx: mpsc::Receiver<InboundMessage>,
     screen: Screens,
-    popup: Option<Popup>,
+    popup: Option<Box<dyn Popup>>,
 }
 impl App {
     async fn new(
@@ -152,7 +152,7 @@ impl App {
                         Some(InboundMessage::Server(m)) => {
                             match self.handle_server_message(m).await {
                                 Ok(_) => {},
-                                Err(e) => self.popup = Some(Popup::Info( InfoPopup{
+                                Err(e) => self.popup = Some(Box::new(InfoPopup{
                                     title: "Server Error".to_string(),
                                     message: e.to_string(),
                                     colour: Color::LightRed
@@ -204,7 +204,7 @@ impl App {
                 reason,
                 timestamp: _,
             } => {
-                self.popup = Some(Popup::Info(InfoPopup {
+                self.popup = Some(Box::new(InfoPopup {
                     title: "Auth Failed".to_string(),
                     message: reason.to_string(),
                     colour: Color::Yellow,
@@ -280,7 +280,7 @@ impl App {
                 //TODO: noti
             }
             ServerProtocol::Error { code, timestamp: _ } => {
-                self.popup = Some(Popup::Info(InfoPopup {
+                self.popup = Some(Box::new(InfoPopup {
                     title: "Server Error".to_string(),
                     message: code.to_string(),
                     colour: Color::LightRed,

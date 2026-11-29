@@ -1,3 +1,4 @@
+use super::Popup;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
@@ -25,8 +26,8 @@ pub struct NewGroupPopup {
     pub scroll: ScrollbarState,
 }
 
-impl NewGroupPopup {
-    pub fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
+impl Popup for NewGroupPopup {
+    fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);

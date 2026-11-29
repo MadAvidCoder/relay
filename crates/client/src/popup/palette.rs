@@ -1,3 +1,4 @@
+use super::Popup;
 use crate::App;
 use anyhow::Result;
 use ratatui::{
@@ -8,6 +9,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
+use relay_common::User;
 use strum::Display;
 use uuid::Uuid;
 
@@ -24,8 +26,8 @@ pub struct PalettePopup {
     pub mode: CommandMode,
 }
 
-impl PalettePopup {
-    pub fn draw(&mut self, frame: &mut Frame) {
+impl Popup for PalettePopup {
+    fn draw(&mut self, frame: &mut Frame, _contacts: &[User]) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);
@@ -158,7 +160,7 @@ impl Command {
 
                 search.set_cursor_style(Style::default().slow_blink().reversed());
                 let all: Vec<Uuid> = app.contacts.iter().map(|a| a.id).collect();
-                app.popup = Some(super::Popup::NewDM(super::new_dm::NewDMPopup {
+                app.popup = Some(Box::new(super::new_dm::NewDMPopup {
                     search,
                     selection: all.first().copied(),
                     results: all,
@@ -195,7 +197,7 @@ impl Command {
                 );
                 search.set_cursor_style(Style::default());
                 let all: Vec<Uuid> = app.contacts.iter().map(|a| a.id).collect();
-                app.popup = Some(super::Popup::NewGroup(super::new_group::NewGroupPopup {
+                app.popup = Some(Box::new(super::new_group::NewGroupPopup {
                     name,
                     selection: all.first().copied(),
                     search,

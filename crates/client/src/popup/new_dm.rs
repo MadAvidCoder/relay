@@ -9,6 +9,8 @@ use ratatui_textarea::TextArea;
 use relay_common::User;
 use uuid::Uuid;
 
+use super::Popup;
+
 pub struct NewDMPopup {
     pub search: Box<TextArea<'static>>,
     pub results: Vec<Uuid>,
@@ -16,8 +18,8 @@ pub struct NewDMPopup {
     pub scroll: ScrollbarState,
 }
 
-impl NewDMPopup {
-    pub fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
+impl Popup for NewDMPopup {
+    fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);

@@ -4,6 +4,9 @@ use ratatui::{
     style::{Color, Style},
     widgets::{Block, Borders, Clear, Paragraph},
 };
+use relay_common::User;
+
+use super::Popup;
 
 pub struct InfoPopup {
     pub title: String,
@@ -11,8 +14,8 @@ pub struct InfoPopup {
     pub colour: Color,
 }
 
-impl InfoPopup {
-    pub fn draw(&mut self, frame: &mut Frame) {
+impl Popup for InfoPopup {
+    fn draw(&mut self, frame: &mut Frame, _contacts: &[User]) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);
