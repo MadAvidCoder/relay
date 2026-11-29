@@ -7,7 +7,7 @@ use futures_util::{SinkExt, StreamExt};
 use popup::Popup;
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, Layout, Rect},
+    layout::{Alignment, Constraint, HorizontalAlignment, Layout, Rect},
     style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::{
@@ -807,6 +807,7 @@ impl App {
         focused: bool,
         contacts: &[User],
         area: Rect,
+        logged_in_id: Uuid,
     ) {
         frame.render_widget(
             Paragraph::new(
@@ -825,17 +826,35 @@ impl App {
                                 }
                             })
                             .unwrap_or("Unknown");
+                        // maybe add individual customisable colours later? could be cool ig
+                        let (align, style) = if mes.sender_id == logged_in_id {
+                            (
+                                HorizontalAlignment::Right,
+                                Style::default().fg(Color::LightYellow),
+                            )
+                        } else {
+                            (HorizontalAlignment::Left, Style::default())
+                        };
                         let mut lines: Vec<Line> = mes
                             .content
                             .lines()
-                            .map(|l| Line::from(format!("│ {}", l)).left_aligned())
+                            .map(|l| {
+                                Line::from(if mes.sender_id == logged_in_id {
+                                    format!("{} │", l)
+                                } else {
+                                    format!("│ {}", l)
+                                })
+                                .alignment(align)
+                                .style(style)
+                            })
                             .collect();
 
                         lines.push(
-                            Line::from(format!("  ──{}", sender))
+                            Line::from(format!("  ──{} ", sender))
+                                .alignment(align)
+                                .style(style)
                                 .italic()
-                                .dim()
-                                .left_aligned(),
+                                .dim(),
                         );
                         lines.push(Line::from(""));
                         lines
@@ -926,6 +945,7 @@ impl App {
                     *focus == FocusPoints::Messages,
                     &self.contacts,
                     rows[0],
+                    user.id,
                 );
                 Self::draw_input(frame, rows[1], *focus == FocusPoints::Draft, draft);
             }
