@@ -174,7 +174,12 @@ impl Popup for NewContactPopup {
         );
     }
 
-    fn add_loaded_users(&mut self, users: HashMap<Uuid, String>, contacts: &[User]) {
+    fn add_loaded_users(
+        &mut self,
+        users: HashMap<Uuid, String>,
+        contacts: &[User],
+        logged_in: Uuid,
+    ) {
         self.all = users;
         self.all.retain(|k, _| {
             !contacts
@@ -182,6 +187,7 @@ impl Popup for NewContactPopup {
                 .map(|f| f.id)
                 .collect::<Vec<Uuid>>()
                 .contains(k)
+                && *k != logged_in
         });
         self.results = self.search(&self.search.lines().join(""), 0.65);
     }

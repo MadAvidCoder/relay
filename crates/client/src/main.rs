@@ -327,8 +327,10 @@ impl App {
                 users,
                 timestamp: _,
             } => {
-                if let Some(p) = &mut self.popup {
-                    p.add_loaded_users(users, &self.contacts);
+                if let Some(p) = &mut self.popup
+                    && let Screens::Main { user, .. } = &self.screen
+                {
+                    p.add_loaded_users(users, &self.contacts, user.id);
                 }
             }
             ServerProtocol::MessageHistory {

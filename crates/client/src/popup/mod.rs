@@ -24,5 +24,11 @@ pub trait Popup: Debug {
     async fn handle_event(&mut self, _event: Event, _app: &mut App) -> Result<bool> {
         Ok(false)
     }
-    fn add_loaded_users(&mut self, _users: HashMap<Uuid, String>, _contacts: &[User]) {}
+    fn add_loaded_users(
+        &mut self,
+        _users: HashMap<Uuid, String>,
+        _contacts: &[User],
+        _logged_in: Uuid,
+    ) {
+    }
 }
