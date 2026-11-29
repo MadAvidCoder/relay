@@ -50,7 +50,8 @@ pub async fn save_contact(user: User, pool: &SqlitePool) -> Result<(), sqlx::Err
             (user_id, username, display_name, added_at)
             VALUES ($1, $2, $3, $4)
             ON CONFLICT(user_id) DO UPDATE SET
-                username = excluded.username
+                username = excluded.username,
+                display_name = excluded.display_name
         "#,
         &user.id.to_string(),
         user.username,

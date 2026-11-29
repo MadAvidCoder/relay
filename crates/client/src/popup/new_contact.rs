@@ -184,7 +184,7 @@ impl Popup for NewContactPopup {
         self.all.retain(|k, _| {
             !contacts
                 .iter()
-                .any(|f| f.id == *k && f.display_name.trim().is_empty())
+                .any(|f| f.id == *k && !f.display_name.trim().is_empty())
                 && *k != logged_in
         });
         self.results = self.search(&self.search.lines().join(""), 0.65);
@@ -247,6 +247,7 @@ impl Popup for NewContactPopup {
                             display_name,
                         };
                         local_db::save_contact(user.clone(), &app.db).await?;
+                        app.contacts.pop_if(|x| x.id == user.id);
                         app.contacts = local_db::get_contacts(&app.db).await?;
                         app.popup = None;
                         return Ok(true);
