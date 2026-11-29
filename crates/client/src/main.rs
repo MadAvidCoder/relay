@@ -7,11 +7,11 @@ use futures_util::{SinkExt, StreamExt};
 use popup::Popup;
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::{
-        Block, Borders, Clear, Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
+        Block, Borders, Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
     },
 };
 use ratatui_textarea::TextArea;
@@ -23,7 +23,11 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite};
 use uuid::Uuid;
 
-use crate::popup::{InfoPopup, NewDMPopup, NewGroupPopup, palette::{self, Command, PalettePopup}};
+use crate::popup::{
+    InfoPopup,
+    new_group::NewGroupFocus,
+    palette::{self, Command, PalettePopup},
+};
 
 enum InboundMessage {
     Server(Box<ServerProtocol>),
@@ -148,7 +152,7 @@ impl App {
                         Some(InboundMessage::Server(m)) => {
                             match self.handle_server_message(m).await {
                                 Ok(_) => {},
-                                Err(e) => self.popup = Some(Popup::Info( popup::InfoPopup{
+                                Err(e) => self.popup = Some(Popup::Info( InfoPopup{
                                     title: "Server Error".to_string(),
                                     message: e.to_string(),
                                     colour: Color::LightRed
@@ -200,7 +204,7 @@ impl App {
                 reason,
                 timestamp: _,
             } => {
-                self.popup = Some(Popup::Info(popup::InfoPopup {
+                self.popup = Some(Popup::Info(InfoPopup {
                     title: "Auth Failed".to_string(),
                     message: reason.to_string(),
                     colour: Color::Yellow,
@@ -276,7 +280,7 @@ impl App {
                 //TODO: noti
             }
             ServerProtocol::Error { code, timestamp: _ } => {
-                self.popup = Some(Popup::Info(popup::InfoPopup {
+                self.popup = Some(Popup::Info(InfoPopup {
                     title: "Server Error".to_string(),
                     message: code.to_string(),
                     colour: Color::LightRed,
@@ -550,7 +554,7 @@ impl App {
                                     }
                                 }
                                 KeyCode::Down => {
-                                    if g.focus == popup::NewGroupFocus::Search {
+                                    if g.focus == NewGroupFocus::Search {
                                         if let Some(sel) = g.selection {
                                             g.selection = g
                                                 .results
@@ -588,7 +592,7 @@ impl App {
                                                 .await?;
                                             self.popup = None;
                                         }
-                                    } else if g.focus == popup::NewGroupFocus::Search
+                                    } else if g.focus == NewGroupFocus::Search
                                         && let Some(sel) = g.selection
                                     {
                                         if let Some(ind) = g.added.iter().position(|x| *x == sel) {
@@ -600,27 +604,27 @@ impl App {
                                 }
                                 KeyCode::Tab | KeyCode::BackTab => {
                                     g.focus = match g.focus {
-                                        popup::NewGroupFocus::Name => {
+                                        NewGroupFocus::Name => {
                                             g.search.set_cursor_style(
                                                 Style::default().slow_blink().reversed(),
                                             );
                                             g.name.set_cursor_style(Style::default());
-                                            popup::NewGroupFocus::Search
+                                            NewGroupFocus::Search
                                         }
-                                        popup::NewGroupFocus::Search => {
+                                        NewGroupFocus::Search => {
                                             g.search.set_cursor_style(Style::default());
                                             g.name.set_cursor_style(
                                                 Style::default().slow_blink().reversed(),
                                             );
-                                            popup::NewGroupFocus::Name
+                                            NewGroupFocus::Name
                                         }
                                     }
                                 }
                                 _ => match g.focus {
-                                    popup::NewGroupFocus::Name => {
+                                    NewGroupFocus::Name => {
                                         g.name.input(event);
                                     }
-                                    popup::NewGroupFocus::Search => {
+                                    NewGroupFocus::Search => {
                                         g.search.input(event);
                                         g.results = Self::search_users(
                                             &self.contacts,
@@ -1101,420 +1105,6 @@ impl App {
         frame.render_widget(Paragraph::new(username).centered(), area);
     }
 
-    fn draw_popup(frame: &mut Frame, pop: &mut Popup, contacts: &[User]) {
-        match pop {
-            Popup::Info(i) => Self::draw_info(frame, i),
-            Popup::CommandPalette(c) => Self::draw_palette(frame, c),
-            Popup::NewGroup(g) => Self::draw_new_group(frame, g, contacts),
-            Popup::NewDM(d) => Self::draw_new_dm(frame, d, contacts),
-        }
-    }
-
-    fn draw_new_group(frame: &mut Frame, g: &mut NewGroupPopup, contacts: &[User]) {
-        let area = frame.area().centered(popup::POPUP_SIZE.0, popup::POPUP_SIZE.1);
-        frame.render_widget(Clear, area);
-        let block = Block::default()
-            .title(" New Group ")
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Yellow))
-            .style(Style::default().bg(Color::Black));
-        frame.render_widget(&block, area);
-
-        let inner = block.inner(area);
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(2),
-                Constraint::Length(2),
-                Constraint::Fill(1),
-                Constraint::Length(2),
-            ])
-            .split(inner);
-
-        let res_chunks = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([
-                Constraint::Length(1),
-                Constraint::Length(1),
-                Constraint::Fill(1),
-            ])
-            .split(chunks[2]);
-        if g.selection.is_none_or(|sel| !g.results.contains(&sel)) {
-            g.selection = g.results.first().copied();
-        }
-
-        g.scroll = g
-            .scroll
-            .content_length(
-                g.results
-                    .len()
-                    .saturating_sub(res_chunks[2].height as usize)
-                    .max(1),
-            )
-            .viewport_content_length(res_chunks[2].height as usize);
-        if let Some(sel) = g.selection
-            && let Some(pos) = g.results.iter().position(|a| *a == sel)
-        {
-            if pos < g.scroll.get_position() {
-                g.scroll = g.scroll.position(pos);
-            } else if pos >= g.scroll.get_position() + (res_chunks[2].height as usize) {
-                g.scroll = g.scroll.position(pos - (res_chunks[2].height as usize) + 1);
-            }
-        };
-        g.scroll = g.scroll.position(
-            g.scroll.get_position().min(
-                g.results
-                    .len()
-                    .saturating_sub((res_chunks[2].height) as usize),
-            ),
-        );
-
-        frame.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalLeft)
-                .begin_symbol(None)
-                .end_symbol(None),
-            res_chunks[0],
-            &mut g.scroll,
-        );
-
-        g.name.set_block(
-            g.name
-                .block()
-                .cloned()
-                .unwrap_or(
-                    Block::default()
-                        .borders(Borders::BOTTOM)
-                        .title_bottom(Line::from(vec![
-                            "── Group Name".into(),
-                            " (optional) ".italic().dim(),
-                        ])),
-                )
-                .border_style(if g.focus == popup::NewGroupFocus::Name {
-                    Style::new().cyan()
-                } else {
-                    Style::new().dark_gray()
-                }),
-        );
-        g.search.set_block(
-            Block::default()
-                .borders(Borders::BOTTOM)
-                .title_bottom(Line::from(vec![
-                    "── Search Users ".into(),
-                    "(Enter to add) ".italic().dim(),
-                ]))
-                .title_bottom(
-                    Line::from(vec![
-                        Span::from(format!(" {} selected ", g.added.len())),
-                        Span::from("─"),
-                    ])
-                    .right_aligned(),
-                )
-                .border_style(if g.focus == popup::NewGroupFocus::Search {
-                    Style::new().cyan()
-                } else {
-                    Style::new().dark_gray()
-                }),
-        );
-
-        frame.render_widget(&*g.name, chunks[0]);
-        frame.render_widget(&*g.search, chunks[1]);
-
-        frame.render_widget(
-            Paragraph::new(
-                g.results
-                    .iter()
-                    .filter_map(|uid| {
-                        let user = contacts.iter().find(|c| c.id == *uid)?;
-                        Some(
-                            Line::from(if !user.display_name.trim().is_empty() {
-                                vec![
-                                    Span::from(user.display_name.clone()),
-                                    Span::from(" "),
-                                    Span::from(format!("@{} ", user.username.clone()))
-                                        .dim()
-                                        .italic(),
-                                ]
-                            } else {
-                                vec![Span::from(format!("@{} ", user.username.clone())).italic()]
-                            })
-                            .style(if g.added.contains(uid) {
-                                if let Some(sel) = g.selection
-                                    && user.id == sel
-                                    && g.focus == popup::NewGroupFocus::Search
-                                {
-                                    Style::new().fg(Color::Green).bold()
-                                } else {
-                                    Style::new().fg(Color::Green)
-                                }
-                            } else if let Some(sel) = g.selection
-                                && user.id == sel
-                                && g.focus == popup::NewGroupFocus::Search
-                            {
-                                Style::new().bold().fg(Color::Cyan)
-                            } else {
-                                Style::new()
-                            }),
-                        )
-                    })
-                    .collect::<Vec<Line>>(),
-            )
-            .scroll((g.scroll.get_position() as u16, 0)),
-            res_chunks[2],
-        );
-        frame.render_widget(
-            Paragraph::new("Tab: switch field | Ctrl+Enter: confirm |  Esc: cancel")
-                .style(Style::default().italic().gray().dim())
-                .block(Block::default().borders(Borders::TOP))
-                .centered(),
-            chunks[3],
-        );
-    }
-
-    fn draw_new_dm(frame: &mut Frame, d: &mut NewDMPopup, contacts: &[User]) {
-        let area = frame.area().centered(popup::POPUP_SIZE.0, popup::POPUP_SIZE.1);
-        frame.render_widget(Clear, area);
-        let block = Block::default()
-            .title(" New Group ")
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Yellow))
-            .style(Style::default().bg(Color::Black));
-        frame.render_widget(&block, area);
-
-        let inner = block.inner(area);
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(2),
-                Constraint::Fill(1),
-                Constraint::Length(2),
-            ])
-            .split(inner);
-
-        let res_chunks = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([
-                Constraint::Length(1),
-                Constraint::Length(1),
-                Constraint::Fill(1),
-            ])
-            .split(chunks[1]);
-        if d.selection.is_none_or(|sel| !d.results.contains(&sel)) {
-            d.selection = d.results.first().copied();
-        }
-
-        d.scroll = d
-            .scroll
-            .content_length(
-                d.results
-                    .len()
-                    .saturating_sub(res_chunks[2].height as usize)
-                    .max(1),
-            )
-            .viewport_content_length(res_chunks[2].height as usize);
-        if let Some(sel) = d.selection
-            && let Some(pos) = d.results.iter().position(|a| *a == sel)
-        {
-            if pos < d.scroll.get_position() {
-                d.scroll = d.scroll.position(pos);
-            } else if pos >= d.scroll.get_position() + (res_chunks[2].height as usize) {
-                d.scroll = d.scroll.position(pos - (res_chunks[2].height as usize) + 1);
-            }
-        };
-        d.scroll = d.scroll.position(
-            d.scroll.get_position().min(
-                d.results
-                    .len()
-                    .saturating_sub((res_chunks[2].height) as usize),
-            ),
-        );
-
-        frame.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalLeft)
-                .begin_symbol(None)
-                .end_symbol(None),
-            res_chunks[0],
-            &mut d.scroll,
-        );
-
-        d.search.set_block(
-            Block::default()
-                .borders(Borders::BOTTOM)
-                .title_bottom(Line::from(vec![
-                    "── Search Users ".into(),
-                    "(Enter to create) ".italic().dim(),
-                ]))
-                .border_style(Style::new().cyan()),
-        );
-
-        frame.render_widget(&*d.search, chunks[0]);
-
-        frame.render_widget(
-            Paragraph::new(
-                d.results
-                    .iter()
-                    .filter_map(|uid| {
-                        let user = contacts.iter().find(|c| c.id == *uid)?;
-                        Some(
-                            Line::from(if !user.display_name.trim().is_empty() {
-                                vec![
-                                    Span::from(user.display_name.clone()),
-                                    Span::from(" "),
-                                    Span::from(format!("@{} ", user.username.clone()))
-                                        .dim()
-                                        .italic(),
-                                ]
-                            } else {
-                                vec![Span::from(format!("@{} ", user.username.clone())).italic()]
-                            })
-                            .style(
-                                if let Some(sel) = d.selection
-                                    && user.id == sel
-                                {
-                                    Style::new().bold().fg(Color::Cyan)
-                                } else {
-                                    Style::new()
-                                },
-                            ),
-                        )
-                    })
-                    .collect::<Vec<Line>>(),
-            )
-            .scroll((d.scroll.get_position() as u16, 0)),
-            res_chunks[2],
-        );
-        frame.render_widget(
-            Paragraph::new("↑/↓: select | Enter: confirm |  Esc: cancel")
-                .style(Style::default().italic().gray().dim())
-                .block(Block::default().borders(Borders::TOP))
-                .centered(),
-            chunks[2],
-        );
-    }
-
-    fn draw_info(frame: &mut Frame, pop: &InfoPopup) {
-        let area = frame.area().centered(popup::POPUP_SIZE.0, popup::POPUP_SIZE.1);
-        frame.render_widget(Clear, area);
-
-        let block = Block::default()
-            .title(format!(" {} ", pop.title))
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(pop.colour))
-            .style(Style::default().bg(Color::Black));
-        let inner = block.inner(area);
-
-        frame.render_widget(block, area);
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Min(1), Constraint::Length(1)])
-            .split(inner);
-
-        frame.render_widget(
-            Paragraph::new(pop.message.as_str())
-                .centered()
-                .style(Style::default().bg(Color::Black)),
-            chunks[0],
-        );
-        frame.render_widget(
-            Paragraph::new("Press Space or Enter to close")
-                .centered()
-                .style(Style::default().italic().fg(Color::Gray).bg(Color::Black)),
-            chunks[1],
-        );
-    }
-
-    fn draw_palette(frame: &mut Frame, p: &mut PalettePopup) {
-        let area = frame.area().centered(popup::POPUP_SIZE.0, popup::POPUP_SIZE.1);
-        frame.render_widget(Clear, area);
-        let block = Block::default()
-            .title(" Command Palette ")
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Yellow))
-            .style(Style::default().bg(Color::Black));
-        frame.render_widget(&block, area);
-
-        let inner = block.inner(area);
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(2),
-                Constraint::Fill(1),
-                Constraint::Length(2),
-            ])
-            .split(inner);
-
-        let res_chunks = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([
-                Constraint::Length(1),
-                Constraint::Length(1),
-                Constraint::Fill(1),
-            ])
-            .split(chunks[1]);
-
-        p.scroll = p
-            .scroll
-            .content_length(
-                p.results
-                    .len()
-                    .saturating_sub(res_chunks[2].height as usize)
-                    .max(1),
-            )
-            .viewport_content_length(res_chunks[2].height as usize);
-        if let Some(sel) = &p.selection
-            && let Some(pos) = p.results.iter().position(|a| a == sel)
-        {
-            if pos < p.scroll.get_position() {
-                p.scroll = p.scroll.position(pos);
-            } else if pos >= p.scroll.get_position() + (res_chunks[2].height as usize) {
-                p.scroll = p.scroll.position(pos - (res_chunks[2].height as usize) + 1);
-            }
-        };
-        p.scroll = p.scroll.position(
-            p.scroll.get_position().min(
-                p.results
-                    .len()
-                    .saturating_sub((res_chunks[2].height) as usize),
-            ),
-        );
-
-        frame.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalLeft)
-                .begin_symbol(None)
-                .end_symbol(None),
-            res_chunks[0],
-            &mut p.scroll,
-        );
-        frame.render_widget(&*p.text, chunks[0]);
-
-        frame.render_widget(
-            Paragraph::new(
-                p.results
-                    .iter()
-                    .map(|comm| {
-                        Line::from(comm.to_string()).style(Style::default().bold().fg(
-                            if let Some(sel) = &p.selection
-                                && comm == sel
-                            {
-                                Color::Cyan
-                            } else {
-                                Color::Reset
-                            },
-                        ))
-                    })
-                    .collect::<Vec<Line>>(),
-            )
-            .scroll((p.scroll.get_position() as u16, 0)),
-            res_chunks[2],
-        );
-        frame.render_widget(
-            Paragraph::new("%: Search | Enter: select | ↑/↓: navigate | Esc: close")
-                .style(Style::default().italic().gray().dim())
-                .block(Block::default().borders(Borders::TOP))
-                .centered(),
-            chunks[2],
-        );
-    }
-
     fn draw(&mut self, frame: &mut Frame) {
         match &mut self.screen {
             Screens::Main {
@@ -1667,7 +1257,7 @@ impl App {
             }
         }
         if let Some(pop) = &mut self.popup {
-            Self::draw_popup(frame, pop, &self.contacts);
+            pop.draw(frame, &self.contacts);
         }
     }
 }

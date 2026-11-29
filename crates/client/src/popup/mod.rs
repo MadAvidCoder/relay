@@ -1,44 +1,30 @@
+pub mod info;
+pub mod new_dm;
+pub mod new_group;
 pub mod palette;
 
-use ratatui::{layout::Constraint, style::Color, widgets::ScrollbarState};
-use ratatui_textarea::TextArea;
-use uuid::Uuid;
+use ratatui::{Frame, layout::Constraint};
+use relay_common::User;
+
+pub use {info::InfoPopup, new_dm::NewDMPopup, new_group::NewGroupPopup, palette::PalettePopup};
 
 pub const POPUP_SIZE: (Constraint, Constraint) =
     (Constraint::Percentage(50), Constraint::Length(12));
 
-pub struct InfoPopup {
-    pub title: String,
-    pub message: String,
-    pub colour: Color,
-}
-
-#[derive(Debug, PartialEq)]
-pub enum NewGroupFocus {
-    Name,
-    Search,
-}
-
-pub struct NewGroupPopup {
-    pub name: Box<TextArea<'static>>,
-    pub search: Box<TextArea<'static>>,
-    pub results: Vec<Uuid>,
-    pub added: Vec<Uuid>,
-    pub focus: NewGroupFocus,
-    pub selection: Option<Uuid>,
-    pub scroll: ScrollbarState,
-}
-
-pub struct NewDMPopup {
-    pub search: Box<TextArea<'static>>,
-    pub results: Vec<Uuid>,
-    pub selection: Option<Uuid>,
-    pub scroll: ScrollbarState,
-}
-
 pub enum Popup {
     Info(InfoPopup),
-    CommandPalette(palette::PalettePopup),
+    CommandPalette(PalettePopup),
     NewGroup(NewGroupPopup),
     NewDM(NewDMPopup),
+}
+
+impl Popup {
+    pub fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
+        match self {
+            Popup::Info(i) => i.draw(frame),
+            Popup::CommandPalette(c) => c.draw(frame),
+            Popup::NewGroup(g) => g.draw(frame, contacts),
+            Popup::NewDM(d) => d.draw(frame, contacts),
+        }
+    }
 }

@@ -1,9 +1,11 @@
 use crate::App;
 use anyhow::Result;
 use ratatui::{
-    style::{Style, Stylize},
+    Frame,
+    layout::{Constraint, Direction, Layout},
+    style::{Color, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, Borders, ScrollbarState},
+    widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
 use strum::Display;
@@ -20,6 +22,105 @@ pub struct PalettePopup {
     pub results: Vec<Command>,
     pub scroll: ScrollbarState,
     pub mode: CommandMode,
+}
+
+impl PalettePopup {
+    pub fn draw(&mut self, frame: &mut Frame) {
+        let area = frame
+            .area()
+            .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);
+        frame.render_widget(Clear, area);
+        let block = Block::default()
+            .title(" Command Palette ")
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Yellow))
+            .style(Style::default().bg(Color::Black));
+        frame.render_widget(&block, area);
+
+        let inner = block.inner(area);
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(2),
+                Constraint::Fill(1),
+                Constraint::Length(2),
+            ])
+            .split(inner);
+
+        let res_chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Length(1),
+                Constraint::Length(1),
+                Constraint::Fill(1),
+            ])
+            .split(chunks[1]);
+
+        self.scroll = self
+            .scroll
+            .content_length(
+                self.results
+                    .len()
+                    .saturating_sub(res_chunks[2].height as usize)
+                    .max(1),
+            )
+            .viewport_content_length(res_chunks[2].height as usize);
+        if let Some(sel) = &self.selection
+            && let Some(pos) = self.results.iter().position(|a| a == sel)
+        {
+            if pos < self.scroll.get_position() {
+                self.scroll = self.scroll.position(pos);
+            } else if pos >= self.scroll.get_position() + (res_chunks[2].height as usize) {
+                self.scroll = self
+                    .scroll
+                    .position(pos - (res_chunks[2].height as usize) + 1);
+            }
+        };
+        self.scroll = self.scroll.position(
+            self.scroll.get_position().min(
+                self.results
+                    .len()
+                    .saturating_sub((res_chunks[2].height) as usize),
+            ),
+        );
+
+        frame.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalLeft)
+                .begin_symbol(None)
+                .end_symbol(None),
+            res_chunks[0],
+            &mut self.scroll,
+        );
+        frame.render_widget(&*self.text, chunks[0]);
+
+        frame.render_widget(
+            Paragraph::new(
+                self.results
+                    .iter()
+                    .map(|comm| {
+                        Line::from(comm.to_string()).style(Style::default().bold().fg(
+                            if let Some(sel) = &self.selection
+                                && comm == sel
+                            {
+                                Color::Cyan
+                            } else {
+                                Color::Reset
+                            },
+                        ))
+                    })
+                    .collect::<Vec<Line>>(),
+            )
+            .scroll((self.scroll.get_position() as u16, 0)),
+            res_chunks[2],
+        );
+        frame.render_widget(
+            Paragraph::new("%: Search | Enter: select | ↑/↓: navigate | Esc: close")
+                .style(Style::default().italic().gray().dim())
+                .block(Block::default().borders(Borders::TOP))
+                .centered(),
+            chunks[2],
+        );
+    }
 }
 
 #[derive(Debug, Clone, Copy, Display, PartialEq, Eq)]
@@ -57,7 +158,7 @@ impl Command {
 
                 search.set_cursor_style(Style::default().slow_blink().reversed());
                 let all: Vec<Uuid> = app.contacts.iter().map(|a| a.id).collect();
-                app.popup = Some(super::Popup::NewDM(super::NewDMPopup {
+                app.popup = Some(super::Popup::NewDM(super::new_dm::NewDMPopup {
                     search,
                     selection: all.first().copied(),
                     results: all,
@@ -94,13 +195,13 @@ impl Command {
                 );
                 search.set_cursor_style(Style::default());
                 let all: Vec<Uuid> = app.contacts.iter().map(|a| a.id).collect();
-                app.popup = Some(super::Popup::NewGroup(super::NewGroupPopup {
+                app.popup = Some(super::Popup::NewGroup(super::new_group::NewGroupPopup {
                     name,
                     selection: all.first().copied(),
                     search,
                     results: all,
                     added: Vec::new(),
-                    focus: super::NewGroupFocus::Name,
+                    focus: super::new_group::NewGroupFocus::Name,
                     scroll: ScrollbarState::new(0).viewport_content_length(10),
                 }));
                 Ok(())
