@@ -389,8 +389,9 @@ impl App {
             {
                 self.popup = None;
             } else {
-                p.handle_event(event, self).await?;
-                self.popup = Some(p);
+                if !p.handle_event(event, self).await? {
+                    self.popup = Some(p);
+                }
                 return Ok(());
             }
         }

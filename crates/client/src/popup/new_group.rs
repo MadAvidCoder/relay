@@ -21,6 +21,8 @@ pub enum NewGroupFocus {
     Search,
 }
 
+#[derive(Debug)]
+
 pub struct NewGroupPopup {
     pub name: Box<TextArea<'static>>,
     pub search: Box<TextArea<'static>>,
@@ -33,7 +35,7 @@ pub struct NewGroupPopup {
 
 #[async_trait(?Send)]
 impl Popup for NewGroupPopup {
-    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<()> {
+    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<bool> {
         if let Event::Key(k) = event
             && k.is_press()
         {
@@ -128,7 +130,7 @@ impl Popup for NewGroupPopup {
                 },
             };
         }
-        Ok(())
+        Ok(false)
     }
 
     fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {

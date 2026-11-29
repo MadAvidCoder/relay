@@ -15,6 +15,7 @@ use super::Popup;
 use crate::{App, Screens};
 use anyhow::Result;
 
+#[derive(Debug)]
 pub struct NewDMPopup {
     pub search: Box<TextArea<'static>>,
     pub results: Vec<Uuid>,
@@ -24,7 +25,7 @@ pub struct NewDMPopup {
 
 #[async_trait(?Send)]
 impl Popup for NewDMPopup {
-    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<()> {
+    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<bool> {
         if let Event::Key(k) = event
             && k.is_press()
         {
@@ -74,6 +75,7 @@ impl Popup for NewDMPopup {
                             })
                             .await?;
                         app.popup = None;
+                        return Ok(true)
                     }
                 }
                 _ => {
@@ -82,7 +84,7 @@ impl Popup for NewDMPopup {
                 }
             };
         }
-        Ok(())
+        Ok(false)
     }
 
     fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {

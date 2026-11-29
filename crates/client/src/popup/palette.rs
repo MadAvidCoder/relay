@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::Popup;
 use crate::{App, popup::InfoPopup};
 use anyhow::Result;
@@ -15,11 +17,13 @@ use relay_common::User;
 use strum::Display;
 use uuid::Uuid;
 
+#[derive(Debug)]
 pub enum CommandMode {
     Search,
     Command,
 }
 
+#[derive(Debug)]
 pub struct PalettePopup {
     pub text: Box<TextArea<'static>>,
     pub selection: Option<Command>,
@@ -127,7 +131,7 @@ impl Popup for PalettePopup {
         );
     }
 
-    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<()> {
+    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<bool> {
         if let Event::Key(k) = event
             && k.is_press()
         {
@@ -167,13 +171,14 @@ impl Popup for PalettePopup {
                 }
                 KeyCode::Enter => {
                     if let Some(sel) = self.selection {
-                        sel.execute(app).unwrap_or_else(|err| {
+                        return Ok(sel.execute(app).unwrap_or_else(|err| {
                             app.popup = Some(Box::new(InfoPopup {
                                 title: "Error".to_string(),
                                 message: err.to_string(),
                                 colour: Color::Red,
-                            }))
-                        });
+                            }));
+                            true
+                        }));
                     }
                 }
                 KeyCode::Tab => {} // nothing
@@ -189,7 +194,7 @@ impl Popup for PalettePopup {
                 }
             };
         }
-        Ok(())
+        Ok(false)
     }
 }
 
@@ -208,7 +213,7 @@ impl Command {
         vec![Self::NewDM, Self::NewGroup, Self::NewContact]
     }
 
-    pub fn execute(&self, app: &mut App) -> Result<()> {
+    pub fn execute(&self, app: &mut App) -> Result<bool> {
         match self {
             Command::NewDM => {
                 let mut search = Box::new(TextArea::default());
@@ -234,7 +239,7 @@ impl Command {
                     results: all,
                     scroll: ScrollbarState::new(0),
                 }));
-                Ok(())
+                Ok(true)
             }
             Command::NewGroup => {
                 let mut name = Box::new(TextArea::default());
@@ -274,9 +279,38 @@ impl Command {
                     focus: super::new_group::NewGroupFocus::Name,
                     scroll: ScrollbarState::new(0).viewport_content_length(10),
                 }));
-                Ok(())
+                Ok(true)
             }
-            Command::NewContact => todo!(),
+            Command::NewContact => {
+                let mut name = Box::new(TextArea::default());
+                name.set_cursor_line_style(Style::default());
+                name.set_block(
+                    Block::default()
+                        .borders(Borders::BOTTOM)
+                        .title_bottom(Line::from("⎯⎯ Contact Name "))
+                        .border_style(Style::new().yellow()),
+                );
+                name.set_cursor_style(Style::default().slow_blink().reversed());
+                let mut search = Box::new(TextArea::default());
+                search.set_cursor_line_style(Style::default());
+                search.set_block(Block::default().borders(Borders::BOTTOM).title_bottom(
+                    Line::from(vec![
+                        "── Search Users ".into(),
+                        "(Enter to add) ".italic().dim(),
+                    ]),
+                ));
+                search.set_cursor_style(Style::default());
+                app.popup = Some(Box::new(super::new_contact::NewContactPopup {
+                    name,
+                    selection: None,
+                    search,
+                    all: HashMap::new(),
+                    results: Vec::new(),
+                    focus: super::new_contact::NewContactFocus::Name,
+                    scroll: ScrollbarState::new(0).viewport_content_length(10),
+                }));
+                Ok(true)
+            }
         }
     }
 

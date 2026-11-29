@@ -1,3 +1,5 @@
+use async_trait::async_trait;
+use crossterm::event::{Event, KeyCode};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
@@ -6,16 +8,30 @@ use ratatui::{
 };
 use relay_common::User;
 
-use super::Popup;
+use crate::App;
 
+use super::Popup;
+use anyhow::Result;
+
+#[derive(Debug)]
 pub struct InfoPopup {
     pub title: String,
     pub message: String,
     pub colour: Color,
 }
 
+#[async_trait(?Send)]
 impl Popup for InfoPopup {
-    // Close on enter & spc as well?
+    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<bool> {
+        if let Event::Key(k) = event
+            && k.is_press()
+            && (k.code == KeyCode::Char(' ') || k.code == KeyCode::Enter)
+        {
+            app.popup = None;
+            return Ok(true);
+        }
+        Ok(false)
+    }
 
     fn draw(&mut self, frame: &mut Frame, _contacts: &[User]) {
         let area = frame
