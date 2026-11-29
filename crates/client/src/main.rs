@@ -1,8 +1,10 @@
 mod local_db;
 
+mod popup;
 use anyhow::{Error, Result};
 use crossterm::event::{Event, EventStream, KeyCode, KeyModifiers, MouseEventKind};
 use futures_util::{SinkExt, StreamExt};
+use popup::Popup;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -16,16 +18,12 @@ use ratatui_textarea::TextArea;
 use relay_common::{ClientProtocol, Conversation, ConversationType, ServerProtocol, User};
 use relay_common::{Message, MessageCursor};
 use sqlx::SqlitePool;
-use std::{
-    collections::HashMap,
-    io::{self, Write},
-};
-use strum::Display;
+use std::collections::HashMap;
 use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite};
 use uuid::Uuid;
 
-use crate::local_db::get_messages;
+use crate::popup::{InfoPopup, NewDMPopup, NewGroupPopup, palette::{self, Command, PalettePopup}};
 
 enum InboundMessage {
     Server(Box<ServerProtocol>),
@@ -69,11 +67,6 @@ impl FocusPoints {
     }
 }
 
-enum CommandMode {
-    Search,
-    Command,
-}
-
 enum Screens {
     Login {
         username: Box<TextArea<'static>>,
@@ -92,167 +85,11 @@ enum Screens {
     },
 }
 
-#[derive(Debug, Clone, Copy, Display, PartialEq, Eq)]
-enum Command {
-    #[strum(to_string = "New DM")]
-    NewDM,
-    #[strum(to_string = "New Group")]
-    NewGroup,
-    #[strum(to_string = "Add Contact")]
-    NewContact,
-}
-
-impl Command {
-    fn all() -> Vec<Self> {
-        vec![Self::NewDM, Self::NewGroup, Self::NewContact]
-    }
-
-    fn execute(&self, app: &mut App) -> Result<()> {
-        match self {
-            Command::NewDM => {
-                let mut search = Box::new(TextArea::default());
-                search.set_cursor_line_style(Style::default());
-                search.set_block(
-                    Block::default()
-                        .borders(Borders::BOTTOM)
-                        .title_bottom(Line::from(vec![
-                            "── Search Users ".into(),
-                            "(Enter to add) ".italic().dim(),
-                        ]))
-                        .title_bottom(
-                            Line::from(vec![Span::from(" 0 selected "), Span::from("─")])
-                                .right_aligned(),
-                        ),
-                );
-
-                search.set_cursor_style(Style::default().slow_blink().reversed());
-                let all: Vec<Uuid> = app.contacts.iter().map(|a| a.id).collect();
-                app.popup = Some(Popup::NewDM(NewDMPopup {
-                    search,
-                    selection: all.first().copied(),
-                    results: all,
-                    scroll: ScrollbarState::new(0),
-                }));
-                Ok(())
-            }
-            Command::NewGroup => {
-                let mut name = Box::new(TextArea::default());
-                name.set_cursor_line_style(Style::default());
-                name.set_block(
-                    Block::default()
-                        .borders(Borders::BOTTOM)
-                        .title_bottom(Line::from(vec![
-                            "⎯⎯ Group Name".into(),
-                            " (optional) ".italic().dim(),
-                        ]))
-                        .border_style(Style::new().yellow()),
-                );
-                name.set_cursor_style(Style::default().slow_blink().reversed());
-                let mut search = Box::new(TextArea::default());
-                search.set_cursor_line_style(Style::default());
-                search.set_block(
-                    Block::default()
-                        .borders(Borders::BOTTOM)
-                        .title_bottom(Line::from(vec![
-                            "── Search Users ".into(),
-                            "(Enter to add) ".italic().dim(),
-                        ]))
-                        .title_bottom(
-                            Line::from(vec![Span::from(" 0 selected "), Span::from("─")])
-                                .right_aligned(),
-                        ),
-                );
-                search.set_cursor_style(Style::default());
-                let all: Vec<Uuid> = app.contacts.iter().map(|a| a.id).collect();
-                app.popup = Some(Popup::NewGroup(NewGroupPopup {
-                    name,
-                    selection: all.first().copied(),
-                    search,
-                    results: all,
-                    added: Vec::new(),
-                    focus: NewGroupFocus::Name,
-                    scroll: ScrollbarState::new(0).viewport_content_length(10),
-                }));
-                Ok(())
-            }
-            Command::NewContact => todo!(),
-        }
-    }
-
-    fn ranked(query: &str, thresh: f64) -> Vec<Self> {
-        let query = query.to_lowercase();
-        if query.trim().is_empty() {
-            return Self::all();
-        }
-        let mut all: Vec<_> = Self::all()
-            .into_iter()
-            .map(|f| {
-                let score = f.matches(query.trim());
-                (f, score)
-            })
-            .filter(|(_, score)| *score >= thresh)
-            .collect();
-        all.sort_by(|a, b| b.1.total_cmp(&a.1));
-        all.into_iter().map(|(com, _)| com).collect()
-    }
-
-    fn matches(&self, query: &str) -> f64 {
-        let score = strsim::jaro_winkler(&self.to_string().to_lowercase(), query);
-        if score.is_finite() { score } else { 0.0f64 }
-    }
-}
-
 enum ConnectionStatus {
     Disconnected,
     Connecting,
     Connected,
 }
-
-struct InfoPopup {
-    title: String,
-    message: String,
-    colour: Color,
-}
-
-struct PalettePopup {
-    text: Box<TextArea<'static>>,
-    selection: Option<Command>,
-    results: Vec<Command>,
-    scroll: ScrollbarState,
-    mode: CommandMode,
-}
-
-#[derive(Debug, PartialEq)]
-enum NewGroupFocus {
-    Name,
-    Search,
-}
-
-struct NewGroupPopup {
-    name: Box<TextArea<'static>>,
-    search: Box<TextArea<'static>>,
-    results: Vec<Uuid>,
-    added: Vec<Uuid>,
-    focus: NewGroupFocus,
-    selection: Option<Uuid>,
-    scroll: ScrollbarState,
-}
-
-struct NewDMPopup {
-    search: Box<TextArea<'static>>,
-    results: Vec<Uuid>,
-    selection: Option<Uuid>,
-    scroll: ScrollbarState,
-}
-
-enum Popup {
-    Info(InfoPopup),
-    CommandPalette(PalettePopup),
-    NewGroup(NewGroupPopup),
-    NewDM(NewDMPopup),
-}
-
-const POPUP_SIZE: (Constraint, Constraint) = (Constraint::Percentage(50), Constraint::Length(12));
 
 struct App {
     running: bool,
@@ -311,7 +148,7 @@ impl App {
                         Some(InboundMessage::Server(m)) => {
                             match self.handle_server_message(m).await {
                                 Ok(_) => {},
-                                Err(e) => self.popup = Some(Popup::Info( InfoPopup{
+                                Err(e) => self.popup = Some(Popup::Info( popup::InfoPopup{
                                     title: "Server Error".to_string(),
                                     message: e.to_string(),
                                     colour: Color::LightRed
@@ -363,7 +200,7 @@ impl App {
                 reason,
                 timestamp: _,
             } => {
-                self.popup = Some(Popup::Info(InfoPopup {
+                self.popup = Some(Popup::Info(popup::InfoPopup {
                     title: "Auth Failed".to_string(),
                     message: reason.to_string(),
                     colour: Color::Yellow,
@@ -439,7 +276,7 @@ impl App {
                 //TODO: noti
             }
             ServerProtocol::Error { code, timestamp: _ } => {
-                self.popup = Some(Popup::Info(InfoPopup {
+                self.popup = Some(Popup::Info(popup::InfoPopup {
                     title: "Server Error".to_string(),
                     message: code.to_string(),
                     colour: Color::LightRed,
@@ -456,7 +293,7 @@ impl App {
                 self.conversations = conversations;
                 for conv in &self.conversations {
                     let history = self.messages.entry(conv.id).or_default();
-                    *history = get_messages(&conv.id, &self.db).await?;
+                    *history = local_db::get_messages(&conv.id, &self.db).await?;
 
                     self.tx
                         .send(ClientProtocol::GetMessages {
@@ -616,7 +453,7 @@ impl App {
                             scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
                             selection: all.first().copied(),
                             results: all,
-                            mode: CommandMode::Command,
+                            mode: palette::CommandMode::Command,
                         }));
                     }
                 } else if let Some(Popup::CommandPalette(p)) = &mut self.popup {
@@ -713,7 +550,7 @@ impl App {
                                     }
                                 }
                                 KeyCode::Down => {
-                                    if g.focus == NewGroupFocus::Search {
+                                    if g.focus == popup::NewGroupFocus::Search {
                                         if let Some(sel) = g.selection {
                                             g.selection = g
                                                 .results
@@ -751,7 +588,7 @@ impl App {
                                                 .await?;
                                             self.popup = None;
                                         }
-                                    } else if g.focus == NewGroupFocus::Search
+                                    } else if g.focus == popup::NewGroupFocus::Search
                                         && let Some(sel) = g.selection
                                     {
                                         if let Some(ind) = g.added.iter().position(|x| *x == sel) {
@@ -763,27 +600,27 @@ impl App {
                                 }
                                 KeyCode::Tab | KeyCode::BackTab => {
                                     g.focus = match g.focus {
-                                        NewGroupFocus::Name => {
+                                        popup::NewGroupFocus::Name => {
                                             g.search.set_cursor_style(
                                                 Style::default().slow_blink().reversed(),
                                             );
                                             g.name.set_cursor_style(Style::default());
-                                            NewGroupFocus::Search
+                                            popup::NewGroupFocus::Search
                                         }
-                                        NewGroupFocus::Search => {
+                                        popup::NewGroupFocus::Search => {
                                             g.search.set_cursor_style(Style::default());
                                             g.name.set_cursor_style(
                                                 Style::default().slow_blink().reversed(),
                                             );
-                                            NewGroupFocus::Name
+                                            popup::NewGroupFocus::Name
                                         }
                                     }
                                 }
                                 _ => match g.focus {
-                                    NewGroupFocus::Name => {
+                                    popup::NewGroupFocus::Name => {
                                         g.name.input(event);
                                     }
-                                    NewGroupFocus::Search => {
+                                    popup::NewGroupFocus::Search => {
                                         g.search.input(event);
                                         g.results = Self::search_users(
                                             &self.contacts,
@@ -1274,7 +1111,7 @@ impl App {
     }
 
     fn draw_new_group(frame: &mut Frame, g: &mut NewGroupPopup, contacts: &[User]) {
-        let area = frame.area().centered(POPUP_SIZE.0, POPUP_SIZE.1);
+        let area = frame.area().centered(popup::POPUP_SIZE.0, popup::POPUP_SIZE.1);
         frame.render_widget(Clear, area);
         let block = Block::default()
             .title(" New Group ")
@@ -1352,7 +1189,7 @@ impl App {
                             " (optional) ".italic().dim(),
                         ])),
                 )
-                .border_style(if g.focus == NewGroupFocus::Name {
+                .border_style(if g.focus == popup::NewGroupFocus::Name {
                     Style::new().cyan()
                 } else {
                     Style::new().dark_gray()
@@ -1372,7 +1209,7 @@ impl App {
                     ])
                     .right_aligned(),
                 )
-                .border_style(if g.focus == NewGroupFocus::Search {
+                .border_style(if g.focus == popup::NewGroupFocus::Search {
                     Style::new().cyan()
                 } else {
                     Style::new().dark_gray()
@@ -1403,7 +1240,7 @@ impl App {
                             .style(if g.added.contains(uid) {
                                 if let Some(sel) = g.selection
                                     && user.id == sel
-                                    && g.focus == NewGroupFocus::Search
+                                    && g.focus == popup::NewGroupFocus::Search
                                 {
                                     Style::new().fg(Color::Green).bold()
                                 } else {
@@ -1411,7 +1248,7 @@ impl App {
                                 }
                             } else if let Some(sel) = g.selection
                                 && user.id == sel
-                                && g.focus == NewGroupFocus::Search
+                                && g.focus == popup::NewGroupFocus::Search
                             {
                                 Style::new().bold().fg(Color::Cyan)
                             } else {
@@ -1434,7 +1271,7 @@ impl App {
     }
 
     fn draw_new_dm(frame: &mut Frame, d: &mut NewDMPopup, contacts: &[User]) {
-        let area = frame.area().centered(POPUP_SIZE.0, POPUP_SIZE.1);
+        let area = frame.area().centered(popup::POPUP_SIZE.0, popup::POPUP_SIZE.1);
         frame.render_widget(Clear, area);
         let block = Block::default()
             .title(" New Group ")
@@ -1555,7 +1392,7 @@ impl App {
     }
 
     fn draw_info(frame: &mut Frame, pop: &InfoPopup) {
-        let area = frame.area().centered(POPUP_SIZE.0, POPUP_SIZE.1);
+        let area = frame.area().centered(popup::POPUP_SIZE.0, popup::POPUP_SIZE.1);
         frame.render_widget(Clear, area);
 
         let block = Block::default()
@@ -1586,7 +1423,7 @@ impl App {
     }
 
     fn draw_palette(frame: &mut Frame, p: &mut PalettePopup) {
-        let area = frame.area().centered(POPUP_SIZE.0, POPUP_SIZE.1);
+        let area = frame.area().centered(popup::POPUP_SIZE.0, popup::POPUP_SIZE.1);
         frame.render_widget(Clear, area);
         let block = Block::default()
             .title(" Command Palette ")
