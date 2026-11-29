@@ -4,6 +4,28 @@ use relay_common::{Conversation, ConversationType, Message, User};
 use sqlx::{Error, PgPool};
 use uuid::Uuid;
 
+pub async fn find_dm(pool: &PgPool, users: (Uuid, Uuid)) -> Result<Option<Uuid>, Error> {
+    Ok(sqlx::query!(
+        r#"
+        SELECT c.id FROM conversations c
+        JOIN conversation_members cm ON cm.conversation_id = c.id
+        WHERE
+            c.type = 'dm'
+            AND cm.user_id = $1
+            AND EXISTS (
+                SELECT 1 FROM conversation_members cm2
+                WHERE cm2.conversation_id = c.id
+                AND cm2.user_id = $2
+            )
+        "#,
+        users.0,
+        users.1,
+    )
+    .fetch_optional(pool)
+    .await?
+    .map(|f| f.id))
+}
+
 pub async fn create_conversation(
     pool: &PgPool,
     users: Vec<Uuid>,

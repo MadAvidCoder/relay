@@ -2,7 +2,9 @@ mod connection_manager;
 mod db;
 
 use connection_manager::ConnectionManager;
-use relay_common::{AuthError, ClientProtocol, Connection, ErrorCodes, ServerProtocol};
+use relay_common::{
+    AuthError, ClientProtocol, Connection, ConversationType, ErrorCodes, ServerProtocol,
+};
 use sqlx::postgres::PgPool;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -120,6 +122,21 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                                 });
                                                 continue;
                                             }
+                                            if mode == ConversationType::DM && users.len() != 2 {
+                                                eprintln!("DMs are strictly One-One messaging.");
+                                                socket.send(Message::Text(ServerProtocol::Error {code: ErrorCodes::InvalidRequest, timestamp: chrono::Utc::now()}.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                    eprintln!("Error sending invalid request error to client: {:?}", e);
+                                                });
+                                                continue;
+                                            }
+                                            if mode == ConversationType::DM && let Ok(Some(id)) = db::conversations::find_dm(&state.db, (users[0], users[1])).await {
+                                                eprintln!("DM already exists.");
+                                                socket.send(Message::Text(ServerProtocol::Error {code: ErrorCodes::DMExists(id), timestamp: chrono::Utc::now()}.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                    eprintln!("Error sending invalid request error to client: {:?}", e);
+                                                });
+                                                continue;
+                                            }
+
                                             match db::conversations::create_conversation(&state.db, users, name, mode).await {
                                                 Ok(conv) => {
                                                     println!("Conversation created: {:?}", conv);
@@ -134,6 +151,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                                     });
                                                 }
                                             }
+
                                         }
                                         ClientProtocol::SendMessage { message, conversation_id } => {
                                             if user_id.is_none() {

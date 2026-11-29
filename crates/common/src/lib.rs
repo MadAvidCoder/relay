@@ -195,6 +195,7 @@ pub enum ErrorCodes {
     RecipientNotFound,
     ConversationNotFound,
     InternalError,
+    DMExists(Uuid),
     UnknownError,
 }
 
@@ -211,6 +212,7 @@ impl fmt::Display for ErrorCodes {
                 ErrorCodes::ConversationNotFound =>
                     "Conversation not found. Check the ID and try again.",
                 ErrorCodes::InternalError => "An internal error has occurred. Try again later.",
+                ErrorCodes::DMExists(_) => "A DM containing these members already exists.",
                 ErrorCodes::UnknownError => "An unknown error has occurred. Try again later.",
             }
         )

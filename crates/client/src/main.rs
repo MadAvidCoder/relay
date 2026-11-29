@@ -15,7 +15,9 @@ use ratatui::{
     },
 };
 use ratatui_textarea::TextArea;
-use relay_common::{ClientProtocol, Conversation, ConversationType, ServerProtocol, User};
+use relay_common::{
+    ClientProtocol, Conversation, ConversationType, ErrorCodes, ServerProtocol, User,
+};
 use relay_common::{Message, MessageCursor};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
@@ -280,11 +282,24 @@ impl App {
                 //TODO: noti
             }
             ServerProtocol::Error { code, timestamp: _ } => {
-                self.popup = Some(Box::new(InfoPopup {
-                    title: "Server Error".to_string(),
-                    message: code.to_string(),
-                    colour: Color::LightRed,
-                }))
+                if let ErrorCodes::DMExists(id) = code {
+                    if let Screens::Main {
+                        selected_conv,
+                        active_conv,
+                        ..
+                    } = &mut self.screen
+                        && self.conversations.iter().any(|x| x.id == id)
+                    {
+                        *selected_conv = Some(id);
+                        *active_conv = Some(id);
+                    }
+                } else {
+                    self.popup = Some(Box::new(InfoPopup {
+                        title: "Server Error".to_string(),
+                        message: code.to_string(),
+                        colour: Color::LightRed,
+                    }))
+                }
             }
             ServerProtocol::ConversationList {
                 conversations,
