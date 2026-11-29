@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::local_db::get_messages;
 
 enum InboundMessage {
-    Server(ServerProtocol),
+    Server(Box<ServerProtocol>),
     Connection(ConnectionStatus),
 }
 
@@ -98,11 +98,13 @@ enum Command {
     NewDM,
     #[strum(to_string = "New Group")]
     NewGroup,
+    #[strum(to_string = "Add Contact")]
+    NewContact,
 }
 
 impl Command {
     fn all() -> Vec<Self> {
-        vec![Self::NewDM, Self::NewGroup]
+        vec![Self::NewDM, Self::NewGroup, Self::NewContact]
     }
 
     fn execute(&self, app: &mut App) -> Result<()> {
@@ -173,6 +175,7 @@ impl Command {
                 }));
                 Ok(())
             }
+            Command::NewContact => todo!(),
         }
     }
 
@@ -333,8 +336,8 @@ impl App {
         Ok(())
     }
 
-    async fn handle_server_message(&mut self, msg: ServerProtocol) -> Result<()> {
-        match msg {
+    async fn handle_server_message(&mut self, msg: Box<ServerProtocol>) -> Result<()> {
+        match *msg {
             ServerProtocol::AuthSuccess { user, timestamp: _ } => {
                 let mut t = Box::new(TextArea::default());
                 t.set_cursor_line_style(Style::default());
@@ -1217,7 +1220,12 @@ impl App {
                             .map(|l| Line::from(format!("│ {}", l)).left_aligned())
                             .collect();
 
-                        lines.push(Line::from(format!("  ──{}", sender)).italic().dim().left_aligned());
+                        lines.push(
+                            Line::from(format!("  ──{}", sender))
+                                .italic()
+                                .dim()
+                                .left_aligned(),
+                        );
                         lines.push(Line::from(""));
                         lines
                     })
@@ -1857,7 +1865,7 @@ async fn main() -> Result<()> {
                                 break;
                             }
                             tungstenite::Message::Text(t) => {
-                                inbound_tx.send(InboundMessage::Server(ServerProtocol::from_json(t.as_str())?)).await?;
+                                inbound_tx.send(InboundMessage::Server(Box::new(ServerProtocol::from_json(t.as_str())?))).await?;
                             },
                             _ => {},
                         },
