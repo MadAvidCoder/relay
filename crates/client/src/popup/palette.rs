@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::Popup;
-use crate::{App, popup::InfoPopup};
+use crate::{App, Screens, popup::InfoPopup};
 use anyhow::Result;
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode};
@@ -232,7 +232,18 @@ impl Command {
                 );
 
                 search.set_cursor_style(Style::default().slow_blink().reversed());
-                let all: Vec<Uuid> = app.contacts.iter().map(|a| a.id).collect();
+
+                let me = if let Screens::Main { user, .. } = &app.screen {
+                    user.id
+                } else {
+                    Uuid::nil()
+                };
+
+                let all: Vec<Uuid> = app
+                    .contacts
+                    .iter()
+                    .filter_map(|a| if a.id == me { None } else { Some(a.id) })
+                    .collect();
                 app.popup = Some(Box::new(super::new_dm::NewDMPopup {
                     search,
                     selection: all.first().copied(),
@@ -269,7 +280,18 @@ impl Command {
                         ),
                 );
                 search.set_cursor_style(Style::default());
-                let all: Vec<Uuid> = app.contacts.iter().map(|a| a.id).collect();
+                
+                let me = if let Screens::Main { user, .. } = &app.screen {
+                    user.id
+                } else {
+                    Uuid::nil()
+                };
+
+                let all: Vec<Uuid> = app
+                    .contacts
+                    .iter()
+                    .filter_map(|a| if a.id == me { None } else { Some(a.id) })
+                    .collect();
                 app.popup = Some(Box::new(super::new_group::NewGroupPopup {
                     name,
                     selection: all.first().copied(),

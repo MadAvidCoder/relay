@@ -125,7 +125,13 @@ impl Popup for NewGroupPopup {
                     }
                     NewGroupFocus::Search => {
                         self.search.input(event);
+                        let me = if let Screens::Main { user, .. } = &app.screen {
+                            user.id
+                        } else {
+                            Uuid::nil()
+                        };
                         self.results = app.search_contacts(&self.search.lines().join(""), 0.65);
+                        self.results.pop_if(|x| *x == me);
                     }
                 },
             };
