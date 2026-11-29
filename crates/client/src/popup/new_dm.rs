@@ -1,3 +1,5 @@
+use async_trait::async_trait;
+use crossterm::event::{Event, KeyCode};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
@@ -6,10 +8,12 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
-use relay_common::User;
+use relay_common::{ClientProtocol, ConversationType, User};
 use uuid::Uuid;
 
 use super::Popup;
+use crate::{App, Screens};
+use anyhow::Result;
 
 pub struct NewDMPopup {
     pub search: Box<TextArea<'static>>,
@@ -18,7 +22,69 @@ pub struct NewDMPopup {
     pub scroll: ScrollbarState,
 }
 
+#[async_trait(?Send)]
 impl Popup for NewDMPopup {
+    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<()> {
+        if let Event::Key(k) = event
+            && k.is_press()
+        {
+            match k.code {
+                KeyCode::Up => {
+                    if let Some(sel) = self.selection {
+                        self.selection = self
+                            .results
+                            .get(
+                                self.results
+                                    .iter()
+                                    .position(|a| *a == sel)
+                                    .unwrap_or(0)
+                                    .saturating_sub(1),
+                            )
+                            .copied();
+                    } else {
+                        self.selection = self.results.first().copied();
+                    }
+                }
+                KeyCode::Down => {
+                    if let Some(sel) = self.selection {
+                        self.selection = self
+                            .results
+                            .get(
+                                self.results
+                                    .iter()
+                                    .position(|a| *a == sel)
+                                    .unwrap_or(0)
+                                    .saturating_add(1)
+                                    .min(self.results.len().saturating_sub(1)),
+                            )
+                            .copied();
+                    } else {
+                        self.selection = self.results.first().copied();
+                    }
+                }
+                KeyCode::Enter => {
+                    if let Some(sel) = self.selection
+                        && let Screens::Main { user, .. } = &app.screen
+                    {
+                        app.tx
+                            .send(ClientProtocol::CreateConversation {
+                                users: vec![sel, user.id],
+                                name: None,
+                                mode: ConversationType::DM,
+                            })
+                            .await?;
+                        app.popup = None;
+                    }
+                }
+                _ => {
+                    self.search.input(event);
+                    self.results = app.search_contacts(&self.search.lines().join(""), 0.65);
+                }
+            };
+        }
+        Ok(())
+    }
+
     fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
         let area = frame
             .area()

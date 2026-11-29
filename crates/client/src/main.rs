@@ -25,7 +25,6 @@ use uuid::Uuid;
 
 use crate::popup::{
     InfoPopup,
-    new_group::NewGroupFocus,
     palette::{self, Command, PalettePopup},
 };
 
@@ -350,15 +349,16 @@ impl App {
         Ok(())
     }
 
-    fn search_users(users: &[User], query: &str, thresh: f64) -> Vec<Uuid> {
+    pub fn search_contacts(&self, query: &str, thresh: f64) -> Vec<Uuid> {
         let query = query.to_lowercase();
         let query = query.trim();
 
         if query.is_empty() {
-            return users.iter().map(|u| u.id).collect();
+            return self.contacts.iter().map(|u| u.id).collect();
         }
 
-        let mut scored: Vec<_> = users
+        let mut scored: Vec<_> = self
+            .contacts
             .iter()
             .map(|u| {
                 let display_score =
@@ -381,14 +381,20 @@ impl App {
             self.running = false;
             return Ok(());
         }
-        if let Some(Popup::Info(_)) = self.popup
-            && let Event::Key(k) = event
-            && k.is_press()
-            && ([KeyCode::Char(' '), KeyCode::Enter, KeyCode::Esc].contains(&k.code))
-        {
-            self.popup = None;
-            return Ok(());
+
+        if let Some(mut p) = self.popup.take() {
+            if let Event::Key(key) = event
+                && key.is_press()
+                && key.code == KeyCode::Esc
+            {
+                self.popup = None;
+            } else {
+                p.handle_event(event, self).await?;
+                self.popup = Some(p);
+                return Ok(());
+            }
         }
+
         let mut change_screen = None;
         match &mut self.screen {
             Screens::Login {
@@ -432,7 +438,7 @@ impl App {
             Screens::Loading => {}
             Screens::Main {
                 draft,
-                user,
+                user: _,
                 selected_conv,
                 active_conv,
                 focus,
@@ -444,265 +450,18 @@ impl App {
                     && k.code == KeyCode::Char('k')
                     && k.modifiers.contains(KeyModifiers::CONTROL)
                 {
-                    if let Some(Popup::CommandPalette(..)) = self.popup {
-                        self.popup = None;
-                    } else {
-                        let mut t = Box::new(TextArea::default());
-                        t.set_cursor_line_style(Style::default());
-                        t.set_cursor_style(Style::default().reversed().slow_blink());
-                        t.set_block(Block::default().borders(Borders::BOTTOM));
-                        let all = Command::all();
-                        self.popup = Some(Popup::CommandPalette(PalettePopup {
-                            text: t,
-                            scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
-                            selection: all.first().copied(),
-                            results: all,
-                            mode: palette::CommandMode::Command,
-                        }));
-                    }
-                } else if let Some(Popup::CommandPalette(p)) = &mut self.popup {
-                    if let Event::Key(k) = event
-                        && k.is_press()
-                        && k.code == KeyCode::Esc
-                    {
-                        self.popup = None;
-                    } else {
-                        if let Event::Key(k) = event
-                            && k.is_press()
-                        {
-                            match k.code {
-                                KeyCode::Up => {
-                                    if let Some(sel) = p.selection {
-                                        p.selection = p
-                                            .results
-                                            .get(
-                                                p.results
-                                                    .iter()
-                                                    .position(|a| *a == sel)
-                                                    .unwrap_or(0)
-                                                    .saturating_sub(1),
-                                            )
-                                            .copied();
-                                    } else {
-                                        p.selection = p.results.first().copied();
-                                    }
-                                }
-                                KeyCode::Down => {
-                                    if let Some(sel) = p.selection {
-                                        p.selection = p
-                                            .results
-                                            .get(
-                                                p.results
-                                                    .iter()
-                                                    .position(|a| *a == sel)
-                                                    .unwrap_or(0)
-                                                    .saturating_add(1)
-                                                    .min(p.results.len().saturating_sub(1)),
-                                            )
-                                            .copied();
-                                    } else {
-                                        p.selection = p.results.first().copied();
-                                    }
-                                }
-                                KeyCode::Enter => {
-                                    if let Some(sel) = p.selection {
-                                        sel.execute(self).unwrap_or_else(|err| {
-                                            self.popup = Some(Popup::Info(InfoPopup {
-                                                title: "Error".to_string(),
-                                                message: err.to_string(),
-                                                colour: Color::Red,
-                                            }))
-                                        });
-                                    }
-                                }
-                                KeyCode::Tab => {} // nothing
-                                _ => {
-                                    p.text.input(event);
-                                    p.results = Command::ranked(&p.text.lines()[0], 0.65);
-                                    if !p.selection.is_some_and(|sel| p.results.contains(&sel)) {
-                                        p.selection = p.results.first().copied();
-                                    }
-                                }
-                            };
-                        }
-                    }
-                } else if let Some(Popup::NewGroup(g)) = &mut self.popup {
-                    if let Event::Key(k) = event
-                        && k.is_press()
-                        && k.code == KeyCode::Esc
-                    {
-                        self.popup = None;
-                    } else {
-                        if let Event::Key(k) = event
-                            && k.is_press()
-                        {
-                            match k.code {
-                                KeyCode::Up => {
-                                    if let Some(sel) = g.selection {
-                                        g.selection = g
-                                            .results
-                                            .get(
-                                                g.results
-                                                    .iter()
-                                                    .position(|a| *a == sel)
-                                                    .unwrap_or(0)
-                                                    .saturating_sub(1),
-                                            )
-                                            .copied();
-                                    } else {
-                                        g.selection = g.results.first().copied();
-                                    }
-                                }
-                                KeyCode::Down => {
-                                    if g.focus == NewGroupFocus::Search {
-                                        if let Some(sel) = g.selection {
-                                            g.selection = g
-                                                .results
-                                                .get(
-                                                    g.results
-                                                        .iter()
-                                                        .position(|a| *a == sel)
-                                                        .unwrap_or(0)
-                                                        .saturating_add(1)
-                                                        .min(g.results.len().saturating_sub(1)),
-                                                )
-                                                .copied();
-                                        } else {
-                                            g.selection = g.results.first().copied();
-                                        }
-                                    }
-                                }
-                                KeyCode::Enter => {
-                                    if k.modifiers.contains(KeyModifiers::CONTROL) {
-                                        if !g.added.is_empty() {
-                                            if !g.added.contains(&user.id) {
-                                                g.added.push(user.id);
-                                            }
-                                            let name = g.name.lines().join("").trim().to_string();
-                                            self.tx
-                                                .send(ClientProtocol::CreateConversation {
-                                                    users: g.added.clone(),
-                                                    name: if name.is_empty() {
-                                                        None
-                                                    } else {
-                                                        Some(name)
-                                                    },
-                                                    mode: ConversationType::Group,
-                                                })
-                                                .await?;
-                                            self.popup = None;
-                                        }
-                                    } else if g.focus == NewGroupFocus::Search
-                                        && let Some(sel) = g.selection
-                                    {
-                                        if let Some(ind) = g.added.iter().position(|x| *x == sel) {
-                                            g.added.remove(ind);
-                                        } else {
-                                            g.added.push(sel);
-                                        }
-                                    }
-                                }
-                                KeyCode::Tab | KeyCode::BackTab => {
-                                    g.focus = match g.focus {
-                                        NewGroupFocus::Name => {
-                                            g.search.set_cursor_style(
-                                                Style::default().slow_blink().reversed(),
-                                            );
-                                            g.name.set_cursor_style(Style::default());
-                                            NewGroupFocus::Search
-                                        }
-                                        NewGroupFocus::Search => {
-                                            g.search.set_cursor_style(Style::default());
-                                            g.name.set_cursor_style(
-                                                Style::default().slow_blink().reversed(),
-                                            );
-                                            NewGroupFocus::Name
-                                        }
-                                    }
-                                }
-                                _ => match g.focus {
-                                    NewGroupFocus::Name => {
-                                        g.name.input(event);
-                                    }
-                                    NewGroupFocus::Search => {
-                                        g.search.input(event);
-                                        g.results = Self::search_users(
-                                            &self.contacts,
-                                            &g.search.lines().join(""),
-                                            0.65,
-                                        );
-                                    }
-                                },
-                            };
-                        }
-                    }
-                } else if let Some(Popup::NewDM(d)) = &mut self.popup {
-                    if let Event::Key(k) = event
-                        && k.is_press()
-                        && k.code == KeyCode::Esc
-                    {
-                        self.popup = None;
-                    } else {
-                        if let Event::Key(k) = event
-                            && k.is_press()
-                        {
-                            match k.code {
-                                KeyCode::Up => {
-                                    if let Some(sel) = d.selection {
-                                        d.selection = d
-                                            .results
-                                            .get(
-                                                d.results
-                                                    .iter()
-                                                    .position(|a| *a == sel)
-                                                    .unwrap_or(0)
-                                                    .saturating_sub(1),
-                                            )
-                                            .copied();
-                                    } else {
-                                        d.selection = d.results.first().copied();
-                                    }
-                                }
-                                KeyCode::Down => {
-                                    if let Some(sel) = d.selection {
-                                        d.selection = d
-                                            .results
-                                            .get(
-                                                d.results
-                                                    .iter()
-                                                    .position(|a| *a == sel)
-                                                    .unwrap_or(0)
-                                                    .saturating_add(1)
-                                                    .min(d.results.len().saturating_sub(1)),
-                                            )
-                                            .copied();
-                                    } else {
-                                        d.selection = d.results.first().copied();
-                                    }
-                                }
-                                KeyCode::Enter => {
-                                    if let Some(sel) = d.selection {
-                                        self.tx
-                                            .send(ClientProtocol::CreateConversation {
-                                                users: vec![sel, user.id],
-                                                name: None,
-                                                mode: ConversationType::DM,
-                                            })
-                                            .await?;
-                                        self.popup = None;
-                                    }
-                                }
-                                _ => {
-                                    d.search.input(event);
-                                    d.results = Self::search_users(
-                                        &self.contacts,
-                                        &d.search.lines().join(""),
-                                        0.65,
-                                    );
-                                }
-                            };
-                        }
-                    }
+                    let mut t = Box::new(TextArea::default());
+                    t.set_cursor_line_style(Style::default());
+                    t.set_cursor_style(Style::default().reversed().slow_blink());
+                    t.set_block(Block::default().borders(Borders::BOTTOM));
+                    let all = Command::all();
+                    self.popup = Some(Box::new(PalettePopup {
+                        text: t,
+                        scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
+                        selection: all.first().copied(),
+                        results: all,
+                        mode: palette::CommandMode::Command,
+                    }));
                 } else if let Event::Key(k) = event
                     && k.is_press()
                     && k.code == KeyCode::Enter
@@ -843,9 +602,11 @@ impl App {
                 }
             }
         }
+
         if let Some(new) = change_screen {
             self.screen = new
         };
+
         Ok(())
     }
 

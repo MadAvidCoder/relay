@@ -1,6 +1,8 @@
 use super::Popup;
-use crate::App;
+use crate::{App, popup::InfoPopup};
 use anyhow::Result;
+use async_trait::async_trait;
+use crossterm::event::{Event, KeyCode};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
@@ -26,6 +28,7 @@ pub struct PalettePopup {
     pub mode: CommandMode,
 }
 
+#[async_trait(?Send)]
 impl Popup for PalettePopup {
     fn draw(&mut self, frame: &mut Frame, _contacts: &[User]) {
         let area = frame
@@ -122,6 +125,71 @@ impl Popup for PalettePopup {
                 .centered(),
             chunks[2],
         );
+    }
+
+    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<()> {
+        if let Event::Key(k) = event
+            && k.is_press()
+        {
+            match k.code {
+                KeyCode::Up => {
+                    if let Some(sel) = self.selection {
+                        self.selection = self
+                            .results
+                            .get(
+                                self.results
+                                    .iter()
+                                    .position(|a| *a == sel)
+                                    .unwrap_or(0)
+                                    .saturating_sub(1),
+                            )
+                            .copied();
+                    } else {
+                        self.selection = self.results.first().copied();
+                    }
+                }
+                KeyCode::Down => {
+                    if let Some(sel) = self.selection {
+                        self.selection = self
+                            .results
+                            .get(
+                                self.results
+                                    .iter()
+                                    .position(|a| *a == sel)
+                                    .unwrap_or(0)
+                                    .saturating_add(1)
+                                    .min(self.results.len().saturating_sub(1)),
+                            )
+                            .copied();
+                    } else {
+                        self.selection = self.results.first().copied();
+                    }
+                }
+                KeyCode::Enter => {
+                    if let Some(sel) = self.selection {
+                        sel.execute(app).unwrap_or_else(|err| {
+                            app.popup = Some(Box::new(InfoPopup {
+                                title: "Error".to_string(),
+                                message: err.to_string(),
+                                colour: Color::Red,
+                            }))
+                        });
+                    }
+                }
+                KeyCode::Tab => {} // nothing
+                _ => {
+                    self.text.input(event);
+                    self.results = Command::ranked(&self.text.lines()[0], 0.65);
+                    if !self
+                        .selection
+                        .is_some_and(|sel| self.results.contains(&sel))
+                    {
+                        self.selection = self.results.first().copied();
+                    }
+                }
+            };
+        }
+        Ok(())
     }
 }
 

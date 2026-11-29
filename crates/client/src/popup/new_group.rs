@@ -1,4 +1,9 @@
+use crate::{App, Screens};
+
 use super::Popup;
+use anyhow::Result;
+use async_trait::async_trait;
+use crossterm::event::{Event, KeyCode, KeyModifiers};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
@@ -7,7 +12,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
-use relay_common::User;
+use relay_common::{ClientProtocol, ConversationType, User};
 use uuid::Uuid;
 
 #[derive(Debug, PartialEq)]
@@ -26,7 +31,106 @@ pub struct NewGroupPopup {
     pub scroll: ScrollbarState,
 }
 
+#[async_trait(?Send)]
 impl Popup for NewGroupPopup {
+    async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<()> {
+        if let Event::Key(k) = event
+            && k.is_press()
+        {
+            match k.code {
+                KeyCode::Up => {
+                    if let Some(sel) = self.selection {
+                        self.selection = self
+                            .results
+                            .get(
+                                self.results
+                                    .iter()
+                                    .position(|a| *a == sel)
+                                    .unwrap_or(0)
+                                    .saturating_sub(1),
+                            )
+                            .copied();
+                    } else {
+                        self.selection = self.results.first().copied();
+                    }
+                }
+                KeyCode::Down => {
+                    if self.focus == NewGroupFocus::Search {
+                        if let Some(sel) = self.selection {
+                            self.selection = self
+                                .results
+                                .get(
+                                    self.results
+                                        .iter()
+                                        .position(|a| *a == sel)
+                                        .unwrap_or(0)
+                                        .saturating_add(1)
+                                        .min(self.results.len().saturating_sub(1)),
+                                )
+                                .copied();
+                        } else {
+                            self.selection = self.results.first().copied();
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    if k.modifiers.contains(KeyModifiers::CONTROL) {
+                        if !self.added.is_empty()
+                            && let Screens::Main { user, .. } = &app.screen
+                        {
+                            if !self.added.contains(&user.id) {
+                                self.added.push(user.id);
+                            }
+                            let name = self.name.lines().join("").trim().to_string();
+                            app.tx
+                                .send(ClientProtocol::CreateConversation {
+                                    users: self.added.clone(),
+                                    name: if name.is_empty() { None } else { Some(name) },
+                                    mode: ConversationType::Group,
+                                })
+                                .await?;
+                            app.popup = None;
+                        }
+                    } else if self.focus == NewGroupFocus::Search
+                        && let Some(sel) = self.selection
+                    {
+                        if let Some(ind) = self.added.iter().position(|x| *x == sel) {
+                            self.added.remove(ind);
+                        } else {
+                            self.added.push(sel);
+                        }
+                    }
+                }
+                KeyCode::Tab | KeyCode::BackTab => {
+                    self.focus = match self.focus {
+                        NewGroupFocus::Name => {
+                            self.search
+                                .set_cursor_style(Style::default().slow_blink().reversed());
+                            self.name.set_cursor_style(Style::default());
+                            NewGroupFocus::Search
+                        }
+                        NewGroupFocus::Search => {
+                            self.search.set_cursor_style(Style::default());
+                            self.name
+                                .set_cursor_style(Style::default().slow_blink().reversed());
+                            NewGroupFocus::Name
+                        }
+                    }
+                }
+                _ => match self.focus {
+                    NewGroupFocus::Name => {
+                        self.name.input(event);
+                    }
+                    NewGroupFocus::Search => {
+                        self.search.input(event);
+                        self.results = app.search_contacts(&self.search.lines().join(""), 0.65);
+                    }
+                },
+            };
+        }
+        Ok(())
+    }
+
     fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
         let area = frame
             .area()

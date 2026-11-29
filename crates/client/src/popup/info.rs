@@ -15,6 +15,8 @@ pub struct InfoPopup {
 }
 
 impl Popup for InfoPopup {
+    // Close on enter & spc as well?
+
     fn draw(&mut self, frame: &mut Frame, _contacts: &[User]) {
         let area = frame
             .area()
