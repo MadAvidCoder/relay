@@ -179,6 +179,7 @@ impl App {
     async fn handle_server_message(&mut self, msg: Box<ServerProtocol>) -> Result<()> {
         match *msg {
             ServerProtocol::AuthSuccess { user, timestamp: _ } => {
+                local_db::save_contact(user.clone(), &self.db).await?;
                 let mut t = Box::new(TextArea::default());
                 t.set_cursor_line_style(Style::default());
                 t.set_cursor_style(Style::default());
@@ -290,6 +291,7 @@ impl App {
                 timestamp: _,
             } => {
                 local_db::save_conversations(&conversations, &self.db).await?;
+                self.contacts = local_db::get_contacts(&self.db).await?;
                 if let Screens::Main { scroll, .. } = &mut self.screen {
                     *scroll = scroll.content_length(conversations.len());
                 }
@@ -631,6 +633,7 @@ impl App {
         active: &Option<Uuid>,
         bar: &mut ScrollbarState,
         conv_height: &mut usize,
+        contacts: &[User],
     ) {
         let [scrollbar_area, _, content_area] = Layout::horizontal([
             Constraint::Length(1),
@@ -664,21 +667,35 @@ impl App {
                     .flat_map(|conv| match conv.conversation_type {
                         ConversationType::DM => {
                             let cur_us_pos = conv.users.iter().position(|p| p.id == user);
-                            let user = if let Some(pos) = cur_us_pos {
-                                conv.users.get(match pos {
-                                    0 => 1,
-                                    1 => 0,
-                                    _ => 0,
-                                })
+                            let sender_id = if let Some(pos) = cur_us_pos {
+                                conv.users
+                                    .get(match pos {
+                                        0 => 1,
+                                        1 => 0,
+                                        _ => 0,
+                                    })
+                                    .map(|a| a.id)
                             } else {
-                                conv.users.first()
+                                conv.users.first().map(|x| x.id)
                             };
-                            let display = user
-                                .map(|f| f.display_name.clone())
+                            let display = sender_id
+                                .and_then(|s| {
+                                    contacts
+                                        .iter()
+                                        .find(|f| f.id == s)
+                                        .map(|x| x.display_name.clone())
+                                })
                                 .unwrap_or(String::new());
                             let username = format!(
                                 "@{}",
-                                user.map(|f| f.username.clone()).unwrap_or(String::new())
+                                sender_id
+                                    .and_then(|s| {
+                                        contacts
+                                            .iter()
+                                            .find(|f| f.id == s)
+                                            .map(|x| x.username.clone())
+                                    })
+                                    .unwrap_or(String::new())
                             );
                             let color = if let Some(sel) = sel
                                 && let Some(active) = active
@@ -818,7 +835,7 @@ impl App {
                     .flat_map(|mes| {
                         let sender = contacts
                             .iter()
-                            .find(|user| user.id == mes.id)
+                            .find(|user| user.id == mes.sender_id)
                             .map(|user_id| {
                                 let display = user_id.display_name.trim();
                                 if display.is_empty() {
@@ -934,6 +951,7 @@ impl App {
                     active_conv,
                     scroll,
                     conv_height,
+                    &self.contacts,
                 );
                 Self::draw_name(frame, l_rows[1], &user.username);
                 let x = Vec::new();

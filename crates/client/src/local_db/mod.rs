@@ -114,19 +114,17 @@ pub async fn save_conversations(convs: &[Conversation], pool: &SqlitePool) -> an
         let users = convs.iter().flat_map(|c| &c.users).collect::<Vec<&User>>();
 
         if !users.is_empty() {
-            sqlx::QueryBuilder::new(
-                "INSERT INTO contacts (user_id, username, display_name, added_at) ",
-            )
-            .push_values(users, |mut b, user| {
-                b.push_bind(user.id.to_string())
-                    .push_bind(&user.username)
-                    .push_bind(Some(&user.display_name).filter(|a| !a.is_empty()))
-                    .push_bind(Utc::now().to_rfc3339());
-            })
-            .push("ON CONFLICT (user_id) DO UPDATE SET username = excluded.username")
-            .build()
-            .execute(&mut *trans)
-            .await?;
+            sqlx::QueryBuilder::new("INSERT INTO contacts (user_id, username, added_at) ")
+                .push_values(users, |mut b, user| {
+                    b.push_bind(user.id.to_string())
+                        .push_bind(&user.username)
+                        // .push_bind(Some(&user.display_name).filter(|a| !a.is_empty()))
+                        .push_bind(Utc::now().to_rfc3339());
+                })
+                .push("ON CONFLICT (user_id) DO UPDATE SET username = excluded.username")
+                .build()
+                .execute(&mut *trans)
+                .await?;
 
             let memberships = convs
                 .iter()
