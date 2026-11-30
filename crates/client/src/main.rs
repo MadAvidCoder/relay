@@ -299,7 +299,6 @@ impl App {
 
                     self.conversations.insert(0, conversation);
                 }
-                //TODO: noti
             }
             ServerProtocol::Error { code, timestamp: _ } => {
                 if let ErrorCodes::DMExists(id) = code {
@@ -960,8 +959,6 @@ impl App {
             scroll.last();
         }
         *last_message_len = Some(content_len);
-
-        // TODO: New msg indicator
 
         frame.render_stateful_widget(Scrollbar::new(VerticalRight), area, scroll);
 
