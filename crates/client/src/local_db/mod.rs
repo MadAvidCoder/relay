@@ -203,6 +203,64 @@ pub async fn save_conversation(conv: &Conversation, pool: &SqlitePool) -> Result
     Ok(())
 }
 
+pub async fn get_unread(
+    conv_id: &Uuid,
+    sender_id: &Uuid,
+    pool: &SqlitePool,
+) -> anyhow::Result<usize> {
+    Ok(sqlx::query!(
+        r#"
+        SELECT COUNT(*) AS count
+        FROM messages m
+        JOIN conversations c
+            ON c.id = m.conversation_id
+        WHERE c.id = $1
+        AND m.sender_id != $2
+        AND m.deleted_at IS NULL
+        AND (
+            c.last_read_at IS NULL
+            OR m.created_at > c.last_read_at
+            OR (
+                m.created_at = c.last_read_at
+                AND m.id > c.last_read_id
+            )
+        );
+    "#,
+        conv_id,
+        sender_id,
+    )
+    .fetch_one(pool)
+    .await?.count as usize)
+}
+
+pub async fn mark_as_read(conv_id: &Uuid, pool: &SqlitePool) -> anyhow::Result<()> {
+    sqlx::query!(
+        r#"
+        UPDATE conversations
+        SET
+            last_read_at = (
+                SELECT created_at
+                FROM messages
+                WHERE conversation_id = $1
+                ORDER BY created_at DESC, id DESC
+                LIMIT 1
+            ),
+            last_read_id = (
+                SELECT id
+                FROM messages
+                WHERE conversation_id = $1
+                ORDER BY created_at DESC, id DESC
+                LIMIT 1
+            )
+        WHERE id = $1
+        "#,
+        conv_id
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn get_conversation(
     conv_id: &Uuid,
     pool: &SqlitePool,

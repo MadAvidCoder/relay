@@ -12,7 +12,7 @@ use relay_common::{ClientProtocol, ConversationType, User};
 use uuid::Uuid;
 
 use super::Popup;
-use crate::{App, Screens};
+use crate::App;
 use anyhow::Result;
 
 #[derive(Debug)]
@@ -65,7 +65,7 @@ impl Popup for NewDMPopup {
                 }
                 KeyCode::Enter => {
                     if let Some(sel) = self.selection
-                        && let Screens::Main { user, .. } = &app.screen
+                        && let Some(user) = &app.user
                     {
                         app.tx
                             .send(ClientProtocol::CreateConversation {
@@ -80,8 +80,8 @@ impl Popup for NewDMPopup {
                 }
                 _ => {
                     self.search.input(event);
-                    let me = if let Screens::Main { user, .. } = &app.screen {
-                        user.id
+                    let me = if let Some(u) = &app.user {
+                        u.id
                     } else {
                         Uuid::nil()
                     };

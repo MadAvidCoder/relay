@@ -1,4 +1,4 @@
-use crate::{App, Screens};
+use crate::App;
 
 use super::Popup;
 use anyhow::Result;
@@ -78,10 +78,10 @@ impl Popup for NewGroupPopup {
                 KeyCode::Enter => {
                     if k.modifiers.contains(KeyModifiers::CONTROL) {
                         if !self.added.is_empty()
-                            && let Screens::Main { user, .. } = &app.screen
+                            && let Some(u) = &app.user
                         {
-                            if !self.added.contains(&user.id) {
-                                self.added.push(user.id);
+                            if !self.added.contains(&u.id) {
+                                self.added.push(u.id);
                             }
                             let name = self.name.lines().join("").trim().to_string();
                             app.tx
@@ -126,8 +126,8 @@ impl Popup for NewGroupPopup {
                     }
                     NewGroupFocus::Search => {
                         self.search.input(event);
-                        let me = if let Screens::Main { user, .. } = &app.screen {
-                            user.id
+                        let me = if let Some(u) = &app.user {
+                            u.id
                         } else {
                             Uuid::nil()
                         };

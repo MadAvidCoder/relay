@@ -3,7 +3,7 @@ mod local_db;
 mod popup;
 use anyhow::{Error, Result};
 use crossterm::event::{Event, EventStream, KeyCode, KeyModifiers, MouseEventKind};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{SinkExt, StreamExt, future::try_join_all};
 use popup::Popup;
 use ratatui::{
     Frame,
@@ -76,7 +76,6 @@ enum Screens {
     Loading,
     Main {
         draft: Box<TextArea<'static>>,
-        user: User,
         focus: FocusPoints,
         selected_conv: Option<Uuid>,
         active_conv: Option<Uuid>,
@@ -95,7 +94,8 @@ enum ConnectionStatus {
 
 struct App {
     running: bool,
-    conversations: Vec<Conversation>,
+    conversations: Vec<(Conversation, usize)>,
+    user: Option<User>,
     connection_status: ConnectionStatus,
     messages: HashMap<Uuid, Vec<Message>>,
     contacts: Vec<User>,
@@ -122,6 +122,7 @@ impl App {
             popup: None,
             rx,
             tx,
+            user: None,
             messages: HashMap::new(),
             conversations: Vec::new(),
             connection_status: ConnectionStatus::Disconnected,
@@ -185,11 +186,11 @@ impl App {
                         .borders(Borders::ALL)
                         .title("  Draft a Message  "),
                 );
+                self.user = Some(user);
                 self.screen = Screens::Main {
                     draft: t,
-                    user,
-                    selected_conv: self.conversations.first().map(|a| a.id),
-                    active_conv: self.conversations.first().map(|a| a.id),
+                    selected_conv: self.conversations.first().map(|a| a.0.id),
+                    active_conv: None,
                     scroll: ScrollbarState::new(0),
                     focus: FocusPoints::Conversations,
                     conv_height: 16,
@@ -244,7 +245,7 @@ impl App {
                     *selected_conv = Some(conversation.id);
                     *active_conv = *selected_conv
                 }
-                self.conversations.insert(0, conversation);
+                self.conversations.insert(0, (conversation, 0));
             }
             ServerProtocol::NewMessage {
                 message_id,
@@ -262,20 +263,39 @@ impl App {
                     edited_at: None,
                     deleted_at: None,
                 };
-                local_db::save_message(&msg, &self.db).await?;
                 let history = self.messages.entry(conversation_id).or_default();
-                if !history.iter().any(|e| e.id == msg.id) {
-                    history.push(msg.clone());
+                if history.iter().any(|e| e.id == msg.id) {
+                    return Ok(());
                 }
+                local_db::save_message(&msg, &self.db).await?;
+
+                history.push(msg.clone());
                 history.sort_by_key(|msg| (msg.created_at, msg.id));
+
+                let active = if let Screens::Main {
+                    active_conv: Some(act_id),
+                    ..
+                } = &self.screen
+                {
+                    *act_id == conversation_id
+                } else {
+                    false
+                };
+
+                if active {
+                    local_db::mark_as_read(&conversation_id, &self.db).await?;
+                }
 
                 if let Some(ind) = self
                     .conversations
                     .iter()
-                    .position(|c| c.id == conversation_id)
+                    .position(|c| c.0.id == conversation_id)
                 {
                     let mut conversation = self.conversations.remove(ind);
-                    conversation.latest_message = history.last().cloned();
+                    conversation.0.latest_message = history.last().cloned();
+                    if Some(msg.sender_id) != self.user.as_ref().map(|f| f.id) && !active {
+                        conversation.1 += 1;
+                    };
 
                     self.conversations.insert(0, conversation);
                 }
@@ -288,7 +308,7 @@ impl App {
                         active_conv,
                         ..
                     } = &mut self.screen
-                        && self.conversations.iter().any(|x| x.id == id)
+                        && self.conversations.iter().any(|x| x.0.id == id)
                     {
                         *selected_conv = Some(id);
                         *active_conv = Some(id);
@@ -310,14 +330,19 @@ impl App {
                 if let Screens::Main { scroll, .. } = &mut self.screen {
                     *scroll = scroll.content_length(conversations.len());
                 }
-                self.conversations = conversations;
+                let user_id = self.user.as_ref().map(|i| i.id).unwrap_or(Uuid::nil());
+                self.conversations = try_join_all(conversations.into_iter().map(|f| async {
+                    let unread_count = local_db::get_unread(&f.id, &user_id, &self.db).await?;
+                    Ok::<(Conversation, usize), anyhow::Error>((f, unread_count))
+                }))
+                .await?;
                 for conv in &self.conversations {
-                    let history = self.messages.entry(conv.id).or_default();
-                    *history = local_db::get_messages(&conv.id, &self.db).await?;
+                    let history = self.messages.entry(conv.0.id).or_default();
+                    *history = local_db::get_messages(&conv.0.id, &self.db).await?;
 
                     self.tx
                         .send(ClientProtocol::GetMessages {
-                            conversation_id: conv.id,
+                            conversation_id: conv.0.id,
                             limit: 100,
                             after: history
                                 .iter()
@@ -330,7 +355,7 @@ impl App {
                         .await?;
                 }
                 self.conversations.sort_by_key(|f| {
-                    std::cmp::Reverse(f.latest_message.as_ref().map(|f| f.created_at))
+                    std::cmp::Reverse(f.0.latest_message.as_ref().map(|f| f.created_at))
                 });
                 if let Screens::Main {
                     selected_conv,
@@ -339,8 +364,8 @@ impl App {
                 } = &mut self.screen
                     && active_conv.is_none()
                 {
-                    *selected_conv = self.conversations.first().map(|c| c.id);
-                    *active_conv = *selected_conv;
+                    *selected_conv = self.conversations.first().map(|c| c.0.id);
+                    *active_conv = None;
                 }
             }
             ServerProtocol::AllUsers {
@@ -348,9 +373,9 @@ impl App {
                 timestamp: _,
             } => {
                 if let Some(p) = &mut self.popup
-                    && let Screens::Main { user, .. } = &self.screen
+                    && let Some(u) = &self.user
                 {
-                    p.add_loaded_users(users, &self.contacts, user.id);
+                    p.add_loaded_users(users, &self.contacts, u.id);
                 }
             }
             ServerProtocol::MessageHistory {
@@ -369,13 +394,20 @@ impl App {
                 if let Some(c) = self
                     .conversations
                     .iter_mut()
-                    .find(|c| c.id == conversation_id)
+                    .find(|c| c.0.id == conversation_id)
                     && let Some(latest_msg) = history.last()
                 {
-                    c.latest_message = Some(latest_msg.clone());
+                    c.0.latest_message = Some(latest_msg.clone());
+                    let user_id = if let Some(user) = &self.user {
+                        user.id
+                    } else {
+                        Uuid::nil()
+                    };
+                    c.1 = local_db::get_unread(&c.0.id, &user_id, &self.db).await?;
+                    println!("{}", c.1)
                 }
                 self.conversations.sort_by_key(|f| {
-                    std::cmp::Reverse(f.latest_message.as_ref().map(|f| f.created_at))
+                    std::cmp::Reverse(f.0.latest_message.as_ref().map(|f| f.created_at))
                 });
             }
         };
@@ -472,7 +504,6 @@ impl App {
             Screens::Loading => {}
             Screens::Main {
                 draft,
-                user: _,
                 selected_conv,
                 active_conv,
                 focus,
@@ -505,6 +536,14 @@ impl App {
                     match *focus {
                         FocusPoints::Conversations => {
                             *active_conv = *selected_conv;
+                            if let Some(id) = active_conv {
+                                local_db::mark_as_read(id, &self.db).await?;
+                                if let Some(conv) =
+                                    self.conversations.iter_mut().find(|c| c.0.id == *id)
+                                {
+                                    conv.1 = 0;
+                                }
+                            }
                         }
                         FocusPoints::Draft => {
                             if k.modifiers.contains(KeyModifiers::CONTROL)
@@ -588,20 +627,21 @@ impl App {
                                 .get(
                                     self.conversations
                                         .iter()
-                                        .position(|x| x.id == *sel)
+                                        .position(|x| x.0.id == *sel)
                                         .unwrap_or(0)
                                         .saturating_add(1)
                                         .min(self.conversations.len().saturating_sub(1)),
                                 )
                                 .unwrap_or(self.conversations.last().unwrap())
+                                .0
                                 .id,
                         )
                     } else {
-                        *selected_conv = self.conversations.first().map(|c| c.id);
+                        *selected_conv = self.conversations.first().map(|c| c.0.id);
                     }
 
                     if let Some(sel) = selected_conv
-                        && let Some(pos) = self.conversations.iter().position(|a| a.id == *sel)
+                        && let Some(pos) = self.conversations.iter().position(|a| a.0.id == *sel)
                     {
                         let row_pos = pos * 3;
                         if row_pos < scroll.get_position() {
@@ -623,19 +663,20 @@ impl App {
                                 .get(
                                     self.conversations
                                         .iter()
-                                        .position(|x| x.id == *sel)
+                                        .position(|x| x.0.id == *sel)
                                         .unwrap_or(0)
                                         .saturating_sub(1),
                                 )
                                 .unwrap_or(self.conversations.first().unwrap())
+                                .0
                                 .id,
                         )
                     } else {
-                        *selected_conv = self.conversations.first().map(|c| c.id);
+                        *selected_conv = self.conversations.first().map(|c| c.0.id);
                     }
 
                     if let Some(sel) = selected_conv
-                        && let Some(pos) = self.conversations.iter().position(|a| a.id == *sel)
+                        && let Some(pos) = self.conversations.iter().position(|a| a.0.id == *sel)
                     {
                         let row_pos = pos * 3;
                         if row_pos < scroll.get_position() {
@@ -662,7 +703,7 @@ impl App {
         area: Rect,
         focused: bool,
         user: Uuid,
-        conversations: &[Conversation],
+        conversations: &[(Conversation, usize)],
         sel: &Option<Uuid>,
         active: &Option<Uuid>,
         bar: &mut ScrollbarState,
@@ -698,11 +739,12 @@ impl App {
             Paragraph::new(
                 conversations
                     .iter()
-                    .flat_map(|conv| match conv.conversation_type {
+                    .flat_map(|conv| match conv.0.conversation_type {
                         ConversationType::DM => {
-                            let cur_us_pos = conv.users.iter().position(|p| p.id == user);
+                            let cur_us_pos = conv.0.users.iter().position(|p| p.id == user);
                             let sender_id = if let Some(pos) = cur_us_pos {
-                                conv.users
+                                conv.0
+                                    .users
                                     .get(match pos {
                                         0 => 1,
                                         1 => 0,
@@ -710,7 +752,7 @@ impl App {
                                     })
                                     .map(|a| a.id)
                             } else {
-                                conv.users.first().map(|x| x.id)
+                                conv.0.users.first().map(|x| x.id)
                             };
                             let display = sender_id
                                 .and_then(|s| {
@@ -731,70 +773,85 @@ impl App {
                                     })
                                     .unwrap_or(String::new())
                             );
-                            let color = if let Some(sel) = sel
-                                && let Some(active) = active
-                            {
-                                if &conv.id == sel && &conv.id == active {
-                                    Color::Green
-                                } else if &conv.id == active {
-                                    Color::LightGreen
-                                } else if &conv.id == sel {
-                                    Color::Cyan
-                                } else {
-                                    Color::Reset
-                                }
+
+                            let colour = if &Some(conv.0.id) == sel && &Some(conv.0.id) == active {
+                                Color::Green
+                            } else if &Some(conv.0.id) == active {
+                                Color::LightGreen
+                            } else if &Some(conv.0.id) == sel {
+                                Color::Cyan
                             } else {
                                 Color::Reset
                             };
 
                             if display.is_empty() {
                                 [
-                                    Line::from(username).style(Style::default().italic().fg(color)),
+                                    Line::from(vec![
+                                        Span::from(if conv.1 == 0 {
+                                            String::new()
+                                        } else {
+                                            format!("({}) ", conv.1)
+                                        })
+                                        .style(Style::default().italic().bold().fg(Color::Red)),
+                                        Span::from(username)
+                                            .style(Style::default().italic().fg(colour)),
+                                    ]),
                                     Line::from(""),
                                     Line::from(""),
                                 ]
                             } else {
                                 [
-                                    Line::from(display).style(Style::default().bold().fg(color)),
+                                    Line::from(vec![
+                                        Span::from(if conv.1 == 0 {
+                                            String::new()
+                                        } else {
+                                            format!("({}) ", conv.1)
+                                        })
+                                        .style(Style::default().italic().bold().fg(Color::Red)),
+                                        Span::from(display)
+                                            .style(Style::default().bold().fg(colour)),
+                                    ]),
                                     Line::from(format!(" {}", username))
-                                        .style(Style::default().italic().dim().fg(color)),
+                                        .style(Style::default().italic().dim().fg(colour)),
                                     Line::from(""),
                                 ]
                             }
                         }
                         ConversationType::Group => {
-                            let color = if let Some(sel) = sel
-                                && let Some(active) = active
-                            {
-                                if &conv.id == sel && &conv.id == active {
-                                    Color::Green
-                                } else if &conv.id == active {
-                                    Color::LightGreen
-                                } else if &conv.id == sel {
-                                    Color::Cyan
-                                } else {
-                                    Color::Reset
-                                }
+                            let color = if &Some(conv.0.id) == sel && &Some(conv.0.id) == active {
+                                Color::Green
+                            } else if &Some(conv.0.id) == active {
+                                Color::LightGreen
+                            } else if &Some(conv.0.id) == sel {
+                                Color::Cyan
                             } else {
                                 Color::Reset
                             };
 
-                            if let Some(name) = conv.name.clone() {
+                            if let Some(name) = conv.0.name.clone() {
                                 [
-                                    Line::from(name).style(Style::default().bold().fg(color)),
-                                    Line::from(format!(" ({} members)", conv.users.len()))
+                                    Line::from(vec![
+                                        Span::from(if conv.1 == 0 {
+                                            String::new()
+                                        } else {
+                                            format!("({}) ", conv.1)
+                                        })
+                                        .style(Style::default().italic().bold().fg(Color::Red)),
+                                        Span::from(name).style(Style::default().bold().fg(color)),
+                                    ]),
+                                    Line::from(format!(" ({} members)", conv.0.users.len()))
                                         .dim()
                                         .italic(),
                                     Line::from(""),
                                 ]
                             } else {
-                                let cur_us_pos = conv.users.iter().position(|p| p.id == user);
+                                let cur_us_pos = conv.0.users.iter().position(|p| p.id == user);
                                 let users = if let Some(pos) = cur_us_pos {
-                                    let mut all_users = conv.users.clone();
+                                    let mut all_users = conv.0.users.clone();
                                     all_users.remove(pos);
                                     all_users
                                 } else {
-                                    conv.users.clone()
+                                    conv.0.users.clone()
                                 };
                                 let name = if users.len() > 2 {
                                     format!(
@@ -828,8 +885,16 @@ impl App {
                                         .join(", ")
                                 };
                                 [
-                                    Line::from(name).style(Style::default().bold().fg(color)),
-                                    Line::from(format!(" ({} members)", conv.users.len()))
+                                    Line::from(vec![
+                                        Span::from(if conv.1 == 0 {
+                                            String::new()
+                                        } else {
+                                            format!("({}) ", conv.1)
+                                        })
+                                        .style(Style::default().italic().bold().fg(Color::Red)),
+                                        Span::from(name).style(Style::default().bold().fg(color)),
+                                    ]),
+                                    Line::from(format!(" ({} members)", conv.0.users.len()))
                                         .dim()
                                         .italic(),
                                     Line::from(""),
@@ -981,7 +1046,6 @@ impl App {
         match &mut self.screen {
             Screens::Main {
                 draft,
-                user,
                 focus,
                 selected_conv,
                 active_conv,
@@ -1011,15 +1075,22 @@ impl App {
                     frame,
                     l_rows[0],
                     *focus == FocusPoints::Conversations,
-                    user.id,
-                    self.conversations.as_ref(),
+                    self.user.as_ref().map(|x| x.id).unwrap_or(Uuid::nil()),
+                    &self.conversations,
                     selected_conv,
                     active_conv,
                     scroll,
                     conv_height,
                     &self.contacts,
                 );
-                Self::draw_name(frame, l_rows[1], &user.username);
+                Self::draw_name(
+                    frame,
+                    l_rows[1],
+                    self.user
+                        .as_ref()
+                        .map(|u| u.username.as_str())
+                        .unwrap_or("Logged Out"),
+                );
                 let x = Vec::new();
                 Self::draw_messages(
                     frame,
@@ -1031,7 +1102,7 @@ impl App {
                     *focus == FocusPoints::Messages,
                     &self.contacts,
                     rows[0],
-                    user.id,
+                    self.user.as_ref().map(|f| f.id).unwrap_or(Uuid::nil()),
                     message_scroll,
                     last_msgs_len,
                 );

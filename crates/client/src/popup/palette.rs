@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::Popup;
-use crate::{App, Screens, popup::InfoPopup};
+use crate::{App, popup::InfoPopup};
 use anyhow::Result;
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode};
@@ -234,7 +234,7 @@ impl Command {
 
                 search.set_cursor_style(Style::default().slow_blink().reversed());
 
-                let me = if let Screens::Main { user, .. } = &app.screen {
+                let me = if let Some(user) = &app.user {
                     user.id
                 } else {
                     Uuid::nil()
@@ -282,8 +282,8 @@ impl Command {
                 );
                 search.set_cursor_style(Style::default());
 
-                let me = if let Screens::Main { user, .. } = &app.screen {
-                    user.id
+                let me = if let Some(u) = &app.user {
+                    u.id
                 } else {
                     Uuid::nil()
                 };
