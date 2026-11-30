@@ -7,11 +7,13 @@ use futures_util::{SinkExt, StreamExt};
 use popup::Popup;
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, HorizontalAlignment, Layout, Rect},
+    layout::{Alignment, Constraint, Direction, HorizontalAlignment, Layout, Rect},
     style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::{
-        Block, Borders, Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
+        Block, Borders, Padding, Paragraph, Scrollbar,
+        ScrollbarOrientation::{self, VerticalRight},
+        ScrollbarState,
     },
 };
 use ratatui_textarea::TextArea;
@@ -79,6 +81,7 @@ enum Screens {
         selected_conv: Option<Uuid>,
         active_conv: Option<Uuid>,
         scroll: ScrollbarState,
+        message_scroll: ScrollbarState,
         conv_height: usize,
     },
 }
@@ -189,6 +192,7 @@ impl App {
                     scroll: ScrollbarState::new(0),
                     focus: FocusPoints::Conversations,
                     conv_height: 16,
+                    message_scroll: ScrollbarState::new(0),
                 };
                 self.tx.send(ClientProtocol::GetConversations).await?;
             }
@@ -463,6 +467,7 @@ impl App {
                 focus,
                 scroll,
                 conv_height,
+                message_scroll,
             } => {
                 if let Event::Key(k) = event
                     && k.is_press()
@@ -544,7 +549,17 @@ impl App {
                             }
                             _ => {}
                         },
-                        FocusPoints::Messages => {}
+                        FocusPoints::Messages => match e.kind {
+                            MouseEventKind::ScrollUp => {
+                                message_scroll.prev();
+                                message_scroll.prev();
+                            }
+                            MouseEventKind::ScrollDown => {
+                                message_scroll.next();
+                                message_scroll.next();
+                            }
+                            _ => {}
+                        },
                         _ => {}
                     }
                 } else if let Event::Key(k) = event
@@ -833,7 +848,32 @@ impl App {
         contacts: &[User],
         area: Rect,
         logged_in_id: Uuid,
+        scroll: &mut ScrollbarState,
     ) {
+        let block = Block::default()
+            .borders(Borders::LEFT | Borders::TOP | Borders::BOTTOM)
+            .border_style(if focused {
+                Style::default().yellow()
+            } else {
+                Style::default()
+            })
+            .title("Main Message Area");
+        frame.render_widget(&block, area);
+        let inner = block.inner(area);
+        let chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Fill(1), Constraint::Length(2)])
+            .split(inner);
+
+        *scroll = scroll
+            .content_length(
+                messages.iter().map(|m| m.content.lines().count() + 2).sum::<usize>()
+                    - chunks[0].height as usize,
+            )
+            .viewport_content_length(chunks[0].height as usize);
+
+        frame.render_stateful_widget(Scrollbar::new(VerticalRight), area, scroll);
+
         frame.render_widget(
             Paragraph::new(
                 messages
@@ -886,17 +926,8 @@ impl App {
                     })
                     .collect::<Vec<Line>>(),
             )
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_style(if focused {
-                        Style::default().yellow()
-                    } else {
-                        Style::default()
-                    })
-                    .title("Main Message Area"),
-            ),
-            area,
+            .scroll((scroll.get_position() as u16, 0)),
+            chunks[0],
         );
     }
 
@@ -929,6 +960,7 @@ impl App {
                 active_conv,
                 scroll,
                 conv_height,
+                message_scroll,
             } => {
                 let cols = Layout::horizontal(vec![
                     Constraint::Percentage(18),
@@ -972,6 +1004,7 @@ impl App {
                     &self.contacts,
                     rows[0],
                     user.id,
+                    message_scroll,
                 );
                 Self::draw_input(frame, rows[1], *focus == FocusPoints::Draft, draft);
             }
