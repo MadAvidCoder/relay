@@ -244,7 +244,7 @@ impl App {
                     *selected_conv = Some(conversation.id);
                     *active_conv = *selected_conv
                 }
-                self.conversations.push(conversation);
+                self.conversations.insert(0, conversation);
             }
             ServerProtocol::NewMessage {
                 message_id,
@@ -269,12 +269,15 @@ impl App {
                 }
                 history.sort_by_key(|msg| (msg.created_at, msg.id));
 
-                if let Some(c) = self
+                if let Some(ind) = self
                     .conversations
-                    .iter_mut()
-                    .find(|c| c.id == conversation_id)
+                    .iter()
+                    .position(|c| c.id == conversation_id)
                 {
-                    c.latest_message = history.last().cloned();
+                    let mut conversation = self.conversations.remove(ind);
+                    conversation.latest_message = history.last().cloned();
+
+                    self.conversations.insert(0, conversation);
                 }
                 //TODO: noti
             }
@@ -326,6 +329,9 @@ impl App {
                         })
                         .await?;
                 }
+                self.conversations.sort_by_key(|f| {
+                    std::cmp::Reverse(f.latest_message.as_ref().map(|f| f.created_at))
+                });
                 if let Screens::Main {
                     selected_conv,
                     active_conv,
@@ -368,6 +374,9 @@ impl App {
                 {
                     c.latest_message = Some(latest_msg.clone());
                 }
+                self.conversations.sort_by_key(|f| {
+                    std::cmp::Reverse(f.latest_message.as_ref().map(|f| f.created_at))
+                });
             }
         };
         Ok(())
