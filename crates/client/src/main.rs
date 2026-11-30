@@ -404,7 +404,6 @@ impl App {
                         Uuid::nil()
                     };
                     c.1 = local_db::get_unread(&c.0.id, &user_id, &self.db).await?;
-                    println!("{}", c.1)
                 }
                 self.conversations.sort_by_key(|f| {
                     std::cmp::Reverse(f.0.latest_message.as_ref().map(|f| f.created_at))
