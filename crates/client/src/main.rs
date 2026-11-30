@@ -870,24 +870,23 @@ impl App {
             .constraints([Constraint::Fill(1), Constraint::Length(2)])
             .split(inner);
 
-        let msg_len = messages
+        let content_len = messages
             .iter()
             .map(|m| m.content.lines().count() + 2)
-            .sum::<usize>();
-        let content_len = msg_len.saturating_sub(chunks[0].height as usize).max(1);
+            .sum::<usize>()
+            .saturating_sub(chunks[0].height as usize)
+            .max(1);
 
         *scroll = scroll
             .content_length(content_len)
             .viewport_content_length(chunks[0].height as usize);
 
-        if Some(msg_len) != *last_message_len
-            && let Some(msg) = messages.last()
-            && scroll.get_position()
-                == content_len.saturating_sub(msg.content.lines().count() + 2) + 1
+        if Some(content_len) != *last_message_len
+            && (Some(scroll.get_position() + 1) == *last_message_len || last_message_len.is_none())
         {
             scroll.last();
         }
-        *last_message_len = Some(msg_len);
+        *last_message_len = Some(content_len);
 
         // TODO: New msg indicator
 
