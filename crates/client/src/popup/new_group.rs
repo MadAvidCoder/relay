@@ -33,6 +33,8 @@ pub struct NewGroupPopup {
     pub scroll: ScrollbarState,
 }
 
+// FIXME: Workout why pressing ctrl k cooks stuff
+
 #[async_trait(?Send)]
 impl Popup for NewGroupPopup {
     async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<bool> {
