@@ -83,6 +83,7 @@ enum Screens {
         scroll: ScrollbarState,
         message_scroll: ScrollbarState,
         conv_height: usize,
+        last_msgs_len: Option<usize>,
     },
 }
 
@@ -193,6 +194,7 @@ impl App {
                     focus: FocusPoints::Conversations,
                     conv_height: 16,
                     message_scroll: ScrollbarState::new(0),
+                    last_msgs_len: None,
                 };
                 self.tx.send(ClientProtocol::GetConversations).await?;
             }
@@ -468,6 +470,7 @@ impl App {
                 scroll,
                 conv_height,
                 message_scroll,
+                last_msgs_len: _,
             } => {
                 if let Event::Key(k) = event
                     && k.is_press()
@@ -508,6 +511,7 @@ impl App {
                                     .await?;
                                 draft.select_all();
                                 draft.cut();
+                                message_scroll.last();
                             } else {
                                 draft.input(event);
                             }
@@ -849,6 +853,7 @@ impl App {
         area: Rect,
         logged_in_id: Uuid,
         scroll: &mut ScrollbarState,
+        last_message_len: &mut Option<usize>,
     ) {
         let block = Block::default()
             .borders(Borders::LEFT | Borders::TOP | Borders::BOTTOM)
@@ -865,12 +870,26 @@ impl App {
             .constraints([Constraint::Fill(1), Constraint::Length(2)])
             .split(inner);
 
+        let msg_len = messages
+            .iter()
+            .map(|m| m.content.lines().count() + 2)
+            .sum::<usize>();
+        let content_len = msg_len.saturating_sub(chunks[0].height as usize).max(1);
+
         *scroll = scroll
-            .content_length(
-                messages.iter().map(|m| m.content.lines().count() + 2).sum::<usize>()
-                    - chunks[0].height as usize,
-            )
+            .content_length(content_len)
             .viewport_content_length(chunks[0].height as usize);
+
+        if Some(msg_len) != *last_message_len
+            && let Some(msg) = messages.last()
+            && scroll.get_position()
+                == content_len.saturating_sub(msg.content.lines().count() + 2) + 1
+        {
+            scroll.last();
+        }
+        *last_message_len = Some(msg_len);
+
+        // TODO: New msg indicator
 
         frame.render_stateful_widget(Scrollbar::new(VerticalRight), area, scroll);
 
@@ -961,6 +980,7 @@ impl App {
                 scroll,
                 conv_height,
                 message_scroll,
+                last_msgs_len,
             } => {
                 let cols = Layout::horizontal(vec![
                     Constraint::Percentage(18),
@@ -1005,6 +1025,7 @@ impl App {
                     rows[0],
                     user.id,
                     message_scroll,
+                    last_msgs_len,
                 );
                 Self::draw_input(frame, rows[1], *focus == FocusPoints::Draft, draft);
             }
