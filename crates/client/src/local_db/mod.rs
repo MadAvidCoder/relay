@@ -226,11 +226,12 @@ pub async fn get_unread(
             )
         );
     "#,
-        conv_id,
-        sender_id,
+        &conv_id.to_string(),
+        &sender_id.to_string(),
     )
     .fetch_one(pool)
-    .await?.count as usize)
+    .await?
+    .count as usize)
 }
 
 pub async fn mark_as_read(conv_id: &Uuid, pool: &SqlitePool) -> anyhow::Result<()> {
@@ -254,7 +255,7 @@ pub async fn mark_as_read(conv_id: &Uuid, pool: &SqlitePool) -> anyhow::Result<(
             )
         WHERE id = $1
         "#,
-        conv_id
+        &conv_id.to_string()
     )
     .execute(pool)
     .await?;
