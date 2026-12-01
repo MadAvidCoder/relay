@@ -33,8 +33,6 @@ pub struct NewGroupPopup {
     pub scroll: ScrollbarState,
 }
 
-// FIXME: Workout why pressing ctrl k cooks stuff
-
 #[async_trait(?Send)]
 impl Popup for NewGroupPopup {
     async fn handle_event(&mut self, event: Event, app: &mut App) -> Result<bool> {
@@ -122,6 +120,9 @@ impl Popup for NewGroupPopup {
                         }
                     }
                 }
+                _ if k
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {} // prevent weird shortcuts from reaching the textarea input
                 _ => match self.focus {
                     NewGroupFocus::Name => {
                         self.name.input(event);
