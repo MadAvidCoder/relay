@@ -237,7 +237,7 @@ impl Popup for PalettePopup {
                 }
                 KeyCode::Enter => {
                     if let Some(sel) = self.selection {
-                        return Ok(sel.execute(app).await.unwrap_or_else(|err| {
+                        return Ok(sel.execute(self, app).await.unwrap_or_else(|err| {
                             app.popup = Some(Box::new(InfoPopup {
                                 title: "Error".to_string(),
                                 message: err.to_string(),
@@ -284,14 +284,27 @@ pub enum Command {
     NewGroup,
     #[strum(to_string = "Add Contact")]
     NewContact,
+    #[strum(to_string = "Search Contacts (%)")]
+    SearchContacts,
+    #[strum(to_string = "Search Conversations (#)")]
+    SearchConvs,
+    #[strum(to_string = "Search all Messages (/)")]
+    SearchMsgs,
 }
 
 impl Command {
     pub fn all() -> Vec<Self> {
-        vec![Self::NewDM, Self::NewGroup, Self::NewContact]
+        vec![
+            Self::SearchContacts,
+            Self::SearchConvs,
+            Self::SearchMsgs,
+            Self::NewDM,
+            Self::NewGroup,
+            Self::NewContact,
+        ]
     }
 
-    pub async fn execute(&self, app: &mut App) -> Result<bool> {
+    pub async fn execute(&self, palette: &mut PalettePopup, app: &mut App) -> Result<bool> {
         match self {
             Command::NewDM => {
                 let mut search = Box::new(TextArea::default());
@@ -411,6 +424,21 @@ impl Command {
                     scroll: ScrollbarState::new(0).viewport_content_length(10),
                 }));
                 Ok(true)
+            }
+            Command::SearchContacts => {
+                palette.mode = CommandMode::SearchContacts;
+                palette.text.clear();
+                Ok(false)
+            }
+            Command::SearchConvs => {
+                palette.mode = CommandMode::SearchConvs;
+                palette.text.clear();
+                Ok(false)
+            }
+            Command::SearchMsgs => {
+                palette.mode = CommandMode::SearchMsgs;
+                palette.text.clear();
+                Ok(false)
             }
         }
     }
