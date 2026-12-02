@@ -413,7 +413,9 @@ impl Popup for PalettePopup {
                         CommandMode::SearchMsgs => todo!(), // TODO
 
                         CommandMode::Command => unreachable!(),
-                    }
+                    };
+                    self.results = palette.all.clone();
+                    self.selection = Some(0);
                 }
                 KeyCode::Backspace
                     if self.text.lines()[0].trim().is_empty()
@@ -584,16 +586,25 @@ impl Command {
             }
             Command::SearchContacts => {
                 palette.mode = CommandMode::SearchContacts;
+                palette.all = app.contacts.iter().map(Into::into).collect();
+                palette.results = palette.all.clone();
+                palette.selection = Some(0);
                 palette.text.clear();
                 Ok(false)
             }
             Command::SearchConvs => {
                 palette.mode = CommandMode::SearchConvs;
+                palette.all = app.conversations.iter().map(|x| (&x.0).into()).collect();
+                palette.results = palette.all.clone();
+                palette.selection = Some(0);
                 palette.text.clear();
                 Ok(false)
             }
             Command::SearchMsgs => {
                 palette.mode = CommandMode::SearchMsgs;
+                palette.all = Vec::new(); //TODO
+                palette.results = palette.all.clone();
+                palette.selection = Some(0);
                 palette.text.clear();
                 Ok(false)
             }
