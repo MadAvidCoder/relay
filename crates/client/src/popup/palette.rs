@@ -414,7 +414,7 @@ impl Popup for PalettePopup {
 
                         CommandMode::Command => unreachable!(),
                     };
-                    self.results = palette.all.clone();
+                    self.results = self.all.clone();
                     self.selection = Some(0);
                 }
                 KeyCode::Backspace
