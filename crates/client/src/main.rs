@@ -519,12 +519,14 @@ impl App {
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
                     t.set_block(Block::default().borders(Borders::BOTTOM));
-                    let all = Command::all();
+                    let all: Vec<palette::SearchResult> =
+                        Command::all().into_iter().map(Into::into).collect();
                     self.popup = Some(Box::new(PalettePopup {
                         text: t,
                         scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
-                        selection: all.first().copied(),
-                        results: all,
+                        selection: Some(0usize),
+                        results: all.clone(),
+                        all,
                         mode: palette::CommandMode::Command,
                     }));
                 } else if let Event::Key(k) = event

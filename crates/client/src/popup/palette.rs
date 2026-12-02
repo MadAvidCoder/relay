@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use super::Popup;
-use crate::{App, popup::InfoPopup};
-use anyhow::Result;
+use crate::{App, Screens, popup::InfoPopup};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode};
 use ratatui::{
@@ -13,11 +13,124 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
-use relay_common::{ClientProtocol, User};
+use relay_common::{ClientProtocol, Conversation, ConversationType, Message, User};
 use strum::Display;
 use uuid::Uuid;
 
-// TODO: Implement searching
+// TODO: maybe trait?
+#[derive(Debug, PartialEq, Clone)]
+pub enum SearchResult {
+    Command(Command),
+    Conversation(Conversation),
+    Message(Message),
+    Contact(User),
+}
+impl SearchResult {
+    pub fn as_line(&self) -> Line {
+        match self {
+            SearchResult::Command(command) => Line::from(command.to_string()),
+            SearchResult::Conversation(conv) => {
+                // TODO: proper dm naming rendering so is consistent w/ main.rs conv list
+                Line::from(Span::from(conv.name.clone().unwrap_or(
+                    if conv.users.len() > 2 {
+                        format!(
+                            "{} +{}",
+                            conv.users[..2]
+                                .iter()
+                                .map(|u| {
+                                    let d = u.display_name.trim();
+                                    if d.is_empty() {
+                                        format!("@{}", u.username)
+                                    } else {
+                                        d.to_string()
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            conv.users.len() + 1
+                        )
+                    } else {
+                        conv.users
+                            .iter()
+                            .map(|u| {
+                                let d = u.display_name.trim();
+                                if d.is_empty() {
+                                    format!("@{}", u.username)
+                                } else {
+                                    d.to_string()
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    },
+                )))
+            }
+            SearchResult::Message(msg) => Line::from(Span::from(msg.content.as_str())), // TODO: nicer formatting. perhaps highlight identified bit or smth, and truncate better
+            SearchResult::Contact(user) => Line::from(vec![
+                Span::from(user.display_name.as_str()),
+                Span::from(" "),
+                Span::from(user.username.as_str()).italic().dim(),
+            ]),
+        }
+        .bold()
+    }
+
+    pub async fn execute(&self, popup: &mut PalettePopup, app: &mut App) -> Result<bool> {
+        match self {
+            Self::Command(c) => c.execute(popup, app).await,
+            Self::Conversation(conv) => {
+                if let Screens::Main {
+                    active_conv,
+                    selected_conv,
+                    ..
+                } = &mut app.screen
+                    && app
+                        .conversations
+                        .iter()
+                        .find(|x| x.0.id == conv.id)
+                        .is_some()
+                {
+                    *active_conv = Some(conv.id);
+                    *selected_conv = Some(conv.id);
+                    app.popup = None;
+                    Ok(true)
+                } else {
+                    Err(anyhow!("Conversation not found"))
+                }
+            }
+            _ => Err(anyhow!("TBA")),
+        }
+    }
+}
+
+impl From<Command> for SearchResult {
+    fn from(c: Command) -> Self {
+        Self::Command(c)
+    }
+}
+
+impl From<User> for SearchResult {
+    fn from(u: User) -> Self {
+        Self::Contact(u)
+    }
+}
+impl From<&User> for SearchResult {
+    fn from(u: &User) -> Self {
+        Self::from(u.clone())
+    }
+}
+
+impl From<Conversation> for SearchResult {
+    fn from(c: Conversation) -> Self {
+        Self::Conversation(c)
+    }
+}
+impl From<&Conversation> for SearchResult {
+    fn from(c: &Conversation) -> Self {
+        Self::from(c.clone())
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum CommandMode {
     SearchContacts,
@@ -59,13 +172,67 @@ impl CommandMode {
             Self::Command => "Execute a Command",
         }
     }
+
+    fn matches(text: &str, query: &str) -> f64 {
+        let score = strsim::jaro_winkler(&text.to_lowercase(), query);
+        if score.is_finite() { score } else { 0.0f64 }
+    }
+
+    pub fn ranked(
+        &self,
+        all: &[SearchResult],
+        query: &str,
+        thresh: f64,
+    ) -> Result<Vec<SearchResult>> {
+        assert!(all.iter().all(|x| match self {
+            Self::Command => matches!(x, SearchResult::Command(_)),
+            Self::SearchContacts => matches!(x, SearchResult::Contact { .. }),
+            Self::SearchConvs => matches!(x, SearchResult::Conversation { .. }),
+            Self::SearchMsgs => matches!(x, SearchResult::Message { .. }),
+        }));
+        match self {
+            Self::Command => Ok(Command::ranked(query, thresh)
+                .into_iter()
+                .map(Into::into)
+                .collect()),
+            _ => {
+                let query = query.to_lowercase();
+                if query.trim().is_empty() {
+                    return Ok(all.to_vec());
+                }
+                let mut all: Vec<_> = all
+                    .iter()
+                    .map(|f| {
+                        let q = query.trim();
+                        let score = match f {
+                            // TODO: DMs and unamed groups
+                            SearchResult::Conversation(c) => {
+                                Self::matches(c.name.as_ref().map(|n| n.as_str()).unwrap_or(""), q)
+                            }
+                            SearchResult::Message(m) => Self::matches(&m.content, q),
+                            SearchResult::Contact(c) => {
+                                Self::matches(&c.display_name, q).max(Self::matches(&c.username, q))
+                            }
+
+                            SearchResult::Command(_) => unreachable!(),
+                        };
+                        (f, score)
+                    })
+                    .filter(|(_, score)| *score >= thresh)
+                    .collect();
+                all.sort_by(|a, b| b.1.total_cmp(&a.1));
+                Ok(all.into_iter().map(|(com, _)| com.clone()).collect())
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
 pub struct PalettePopup {
     pub text: Box<TextArea<'static>>,
-    pub selection: Option<Command>,
-    pub results: Vec<Command>,
+    pub selection: Option<usize>,
+    pub all: Vec<SearchResult>,
+    pub results: Vec<SearchResult>,
     pub scroll: ScrollbarState,
     pub mode: CommandMode,
 }
@@ -113,15 +280,13 @@ impl Popup for PalettePopup {
                     .max(1),
             )
             .viewport_content_length(res_chunks[2].height as usize);
-        if let Some(sel) = &self.selection
-            && let Some(pos) = self.results.iter().position(|a| a == sel)
-        {
-            if pos < self.scroll.get_position() {
-                self.scroll = self.scroll.position(pos);
-            } else if pos >= self.scroll.get_position() + (res_chunks[2].height as usize) {
+        if let Some(sel) = &self.selection {
+            if *sel < self.scroll.get_position() {
+                self.scroll = self.scroll.position(*sel);
+            } else if *sel >= self.scroll.get_position() + (res_chunks[2].height as usize) {
                 self.scroll = self
                     .scroll
-                    .position(pos - (res_chunks[2].height as usize) + 1);
+                    .position(*sel - (res_chunks[2].height as usize) + 1);
             }
         };
         self.scroll = self.scroll.position(
@@ -173,15 +338,16 @@ impl Popup for PalettePopup {
                 self.results
                     .iter()
                     .map(|comm| {
-                        Line::from(comm.to_string()).style(Style::default().bold().fg(
+                        comm.as_line().fg(
                             if let Some(sel) = &self.selection
-                                && comm == sel
+                                && self.results.iter().position(|x| x == comm) == Some(*sel)
                             {
-                                Color::Cyan
+                                self.mode.to_colour()
+                                // Color::Cyan
                             } else {
                                 Color::Reset
                             },
-                        ))
+                        )
                     })
                     .collect::<Vec<Line>>(),
             )
@@ -189,7 +355,7 @@ impl Popup for PalettePopup {
             res_chunks[2],
         );
         frame.render_widget(
-            Paragraph::new("%: Search | Enter: select | ↑/↓: navigate | Esc: close")
+            Paragraph::new("Enter: select | ↑/↓: navigate | Esc: close")
                 .style(Style::default().italic().gray().dim())
                 .block(Block::default().borders(Borders::TOP))
                 .centered(),
@@ -203,40 +369,24 @@ impl Popup for PalettePopup {
         {
             match k.code {
                 KeyCode::Up => {
-                    if let Some(sel) = self.selection {
-                        self.selection = self
-                            .results
-                            .get(
-                                self.results
-                                    .iter()
-                                    .position(|a| *a == sel)
-                                    .unwrap_or(0)
-                                    .saturating_sub(1),
-                            )
-                            .copied();
+                    if let Some(sel) = &mut self.selection {
+                        *sel = sel.saturating_sub(1);
                     } else {
-                        self.selection = self.results.first().copied();
+                        self.selection = Some(0usize);
                     }
                 }
                 KeyCode::Down => {
-                    if let Some(sel) = self.selection {
-                        self.selection = self
-                            .results
-                            .get(
-                                self.results
-                                    .iter()
-                                    .position(|a| *a == sel)
-                                    .unwrap_or(0)
-                                    .saturating_add(1)
-                                    .min(self.results.len().saturating_sub(1)),
-                            )
-                            .copied();
+                    if let Some(sel) = &mut self.selection {
+                        *sel = (*sel + 1).min(self.results.len().saturating_sub(1));
                     } else {
-                        self.selection = self.results.first().copied();
+                        self.selection = Some(0usize);
                     }
                 }
                 KeyCode::Enter => {
-                    if let Some(sel) = self.selection {
+                    if let Some(ind) = self.selection
+                        && ind < self.results.len()
+                        && let sel = self.results.swap_remove(ind)
+                    {
                         return Ok(sel.execute(self, app).await.unwrap_or_else(|err| {
                             app.popup = Some(Box::new(InfoPopup {
                                 title: "Error".to_string(),
@@ -253,22 +403,29 @@ impl Popup for PalettePopup {
                         && self.text.lines()[0].trim().is_empty() =>
                 {
                     self.mode = command;
+                    self.all = match self.mode {
+                        CommandMode::SearchContacts => {
+                            app.contacts.iter().map(Into::into).collect()
+                        }
+                        CommandMode::SearchConvs => {
+                            app.conversations.iter().map(|x| (&x.0).into()).collect()
+                        }
+                        CommandMode::SearchMsgs => todo!(), // TODO
+
+                        CommandMode::Command => unreachable!(),
+                    }
                 }
                 KeyCode::Backspace
                     if self.text.lines()[0].trim().is_empty()
                         && self.mode != CommandMode::Command =>
                 {
                     self.mode = CommandMode::Command;
+                    self.all = Command::all().into_iter().map(Into::into).collect();
                 }
                 _ => {
                     self.text.input(event);
-                    self.results = Command::ranked(&self.text.lines()[0], 0.65);
-                    if !self
-                        .selection
-                        .is_some_and(|sel| self.results.contains(&sel))
-                    {
-                        self.selection = self.results.first().copied();
-                    }
+                    self.results = self.mode.ranked(&self.all, &self.text.lines()[0], 0.65)?;
+                    self.selection = Some(0);
                 }
             };
         }
