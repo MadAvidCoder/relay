@@ -515,6 +515,7 @@ impl App {
                     && k.code == KeyCode::Char('k')
                     && k.modifiers.contains(KeyModifiers::CONTROL)
                 {
+                    // TODO: keybinds to jump to searches
                     let mut t = Box::new(TextArea::default());
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
