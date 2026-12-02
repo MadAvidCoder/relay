@@ -423,6 +423,8 @@ impl Popup for PalettePopup {
                 {
                     self.mode = CommandMode::Command;
                     self.all = Command::all().into_iter().map(Into::into).collect();
+                    self.results = self.all.clone();
+                    self.selection = Some(0);
                 }
                 _ => {
                     self.text.input(event);
