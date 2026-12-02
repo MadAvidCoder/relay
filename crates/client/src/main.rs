@@ -515,7 +515,6 @@ impl App {
                     && k.code == KeyCode::Char('k')
                     && k.modifiers.contains(KeyModifiers::CONTROL)
                 {
-                    // TODO: keybinds to jump to searches
                     let mut t = Box::new(TextArea::default());
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
@@ -529,6 +528,62 @@ impl App {
                         results: all.clone(),
                         all,
                         mode: palette::CommandMode::Command,
+                    }));
+                } else if let Event::Key(k) = event
+                    && k.is_press()
+                    && (k.code == KeyCode::Char('#') || k.code == KeyCode::Char('3'))
+                    && k.modifiers.contains(KeyModifiers::CONTROL)
+                {
+                    let mut t = Box::new(TextArea::default());
+                    t.set_cursor_line_style(Style::default());
+                    t.set_cursor_style(Style::default().reversed().slow_blink());
+                    t.set_block(Block::default().borders(Borders::BOTTOM));
+                    let all: Vec<palette::SearchResult> =
+                        self.conversations.iter().map(|x| (&x.0).into()).collect();
+                    self.popup = Some(Box::new(PalettePopup {
+                        text: t,
+                        scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
+                        selection: Some(0usize),
+                        results: all.clone(),
+                        all,
+                        mode: palette::CommandMode::SearchConvs,
+                    }));
+                } else if let Event::Key(k) = event
+                    && k.is_press()
+                    && k.code == KeyCode::Char('/')
+                    && k.modifiers.contains(KeyModifiers::CONTROL)
+                {
+                    let mut t = Box::new(TextArea::default());
+                    t.set_cursor_line_style(Style::default());
+                    t.set_cursor_style(Style::default().reversed().slow_blink());
+                    t.set_block(Block::default().borders(Borders::BOTTOM));
+                    let all: Vec<palette::SearchResult> = Vec::new(); //TODO
+                    self.popup = Some(Box::new(PalettePopup {
+                        text: t,
+                        scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
+                        selection: Some(0usize),
+                        results: all.clone(),
+                        all,
+                        mode: palette::CommandMode::SearchMsgs,
+                    }));
+                } else if let Event::Key(k) = event
+                    && k.is_press()
+                    && (k.code == KeyCode::Char('%') || k.code == KeyCode::Char('5'))
+                    && k.modifiers.contains(KeyModifiers::CONTROL)
+                {
+                    let mut t = Box::new(TextArea::default());
+                    t.set_cursor_line_style(Style::default());
+                    t.set_cursor_style(Style::default().reversed().slow_blink());
+                    t.set_block(Block::default().borders(Borders::BOTTOM));
+                    let all: Vec<palette::SearchResult> =
+                        self.contacts.iter().map(Into::into).collect();
+                    self.popup = Some(Box::new(PalettePopup {
+                        text: t,
+                        scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
+                        selection: Some(0usize),
+                        results: all.clone(),
+                        all,
+                        mode: palette::CommandMode::SearchContacts,
                     }));
                 } else if let Event::Key(k) = event
                     && k.is_press()
