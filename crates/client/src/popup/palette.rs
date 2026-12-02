@@ -18,10 +18,47 @@ use strum::Display;
 use uuid::Uuid;
 
 // TODO: Implement searching
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum CommandMode {
-    Search,
+    SearchContacts,
+    SearchConvs,
+    SearchMsgs,
     Command,
+}
+
+impl CommandMode {
+    pub fn to_operator(&self) -> Option<char> {
+        match self {
+            Self::SearchContacts => Some('%'),
+            Self::SearchConvs => Some('#'),
+            Self::SearchMsgs => Some('/'),
+            _ => None,
+        }
+    }
+    pub fn from_operator(op: char) -> Option<Self> {
+        match op {
+            '#' => Some(Self::SearchConvs),
+            '/' => Some(Self::SearchMsgs),
+            '%' => Some(Self::SearchContacts),
+            _ => None,
+        }
+    }
+    pub fn to_colour(&self) -> Color {
+        match self {
+            Self::SearchContacts => Color::LightRed,
+            Self::SearchConvs => Color::LightBlue,
+            Self::SearchMsgs => Color::LightMagenta,
+            Self::Command => Color::LightGreen,
+        }
+    }
+    pub fn to_string(&self) -> &str {
+        match self {
+            Self::SearchContacts => "Search Contacts",
+            Self::SearchConvs => "Search for a Conversation",
+            Self::SearchMsgs => "Search all Messages",
+            Self::Command => "Execute a Command",
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -41,7 +78,8 @@ impl Popup for PalettePopup {
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);
         frame.render_widget(Clear, area);
         let block = Block::default()
-            .title(" Command Palette ")
+            .title(format!(" {} ", self.mode.to_string()))
+            .title_style(Style::new().fg(self.mode.to_colour()))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Yellow))
             .style(Style::default().bg(Color::Black));
@@ -101,7 +139,34 @@ impl Popup for PalettePopup {
             res_chunks[0],
             &mut self.scroll,
         );
-        frame.render_widget(&*self.text, chunks[0]);
+
+        let area = if let Some(op) = self.mode.to_operator() {
+            let text_area = Layout::default()
+                .direction(Direction::Horizontal)
+                .constraints([Constraint::Length(2), Constraint::Fill(1)])
+                .split(chunks[0]);
+            frame.render_widget(
+                Paragraph::new(format!("{op} "))
+                    .fg(self.mode.to_colour())
+                    .block(
+                        Block::default()
+                            .borders(Borders::BOTTOM)
+                            .fg(self.mode.to_colour()),
+                    ),
+                text_area[0],
+            );
+            text_area[1]
+        } else {
+            chunks[0]
+        };
+        self.text.set_block(
+            self.text
+                .block()
+                .cloned()
+                .unwrap_or(Block::default().borders(Borders::BOTTOM))
+                .border_style(Style::default().fg(self.mode.to_colour())),
+        );
+        frame.render_widget(&*self.text, area);
 
         frame.render_widget(
             Paragraph::new(
@@ -183,6 +248,18 @@ impl Popup for PalettePopup {
                     }
                 }
                 KeyCode::Tab => {} // nothing
+                KeyCode::Char(c)
+                    if let Some(command) = CommandMode::from_operator(c)
+                        && self.text.lines()[0].trim().is_empty() =>
+                {
+                    self.mode = command;
+                }
+                KeyCode::Backspace
+                    if self.text.lines()[0].trim().is_empty()
+                        && self.mode != CommandMode::Command =>
+                {
+                    self.mode = CommandMode::Command;
+                }
                 _ => {
                     self.text.input(event);
                     self.results = Command::ranked(&self.text.lines()[0], 0.65);
