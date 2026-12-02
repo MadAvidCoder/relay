@@ -3,6 +3,7 @@ pub mod new_contact;
 pub mod new_dm;
 pub mod new_group;
 pub mod palette;
+pub mod contact;
 
 use std::{collections::HashMap, fmt::Debug};
 

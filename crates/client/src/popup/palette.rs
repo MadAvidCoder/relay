@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
 use super::Popup;
-use crate::{App, Screens, popup::InfoPopup};
+use crate::{
+    App, Screens,
+    popup::{InfoPopup, contact::ContactPopup},
+};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode};
@@ -13,7 +16,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
-use relay_common::{ClientProtocol, Conversation, ConversationType, Message, User};
+use relay_common::{ClientProtocol, Conversation, Message, User};
 use strum::Display;
 use uuid::Uuid;
 
@@ -26,7 +29,7 @@ pub enum SearchResult {
     Contact(User),
 }
 impl SearchResult {
-    pub fn as_line(&self) -> Line {
+    pub fn as_line(&'_ self) -> Line<'_> {
         match self {
             SearchResult::Command(command) => Line::from(command.to_string()),
             SearchResult::Conversation(conv) => {
@@ -97,6 +100,10 @@ impl SearchResult {
                 } else {
                     Err(anyhow!("Conversation not found"))
                 }
+            }
+            Self::Contact(c) => {
+                app.popup = Some(Box::new(ContactPopup { contact: c.clone() }));
+                Ok(true)
             }
             _ => Err(anyhow!("TBA")),
         }
@@ -200,26 +207,25 @@ impl CommandMode {
                 if query.trim().is_empty() {
                     return Ok(all.to_vec());
                 }
-                let mut all: Vec<_> = all
-                    .iter()
-                    .map(|f| {
-                        let q = query.trim();
-                        let score = match f {
-                            // TODO: DMs and unamed groups
-                            SearchResult::Conversation(c) => {
-                                Self::matches(c.name.as_ref().map(|n| n.as_str()).unwrap_or(""), q)
-                            }
-                            SearchResult::Message(m) => Self::matches(&m.content, q),
-                            SearchResult::Contact(c) => {
-                                Self::matches(&c.display_name, q).max(Self::matches(&c.username, q))
-                            }
+                let mut all: Vec<_> =
+                    all.iter()
+                        .map(|f| {
+                            let q = query.trim();
+                            let score = match f {
+                                // TODO: DMs and unamed groups
+                                SearchResult::Conversation(c) => {
+                                    Self::matches(c.name.as_deref().unwrap_or(""), q)
+                                }
+                                SearchResult::Message(m) => Self::matches(&m.content, q),
+                                SearchResult::Contact(c) => Self::matches(&c.display_name, q)
+                                    .max(Self::matches(&c.username, q)),
 
-                            SearchResult::Command(_) => unreachable!(),
-                        };
-                        (f, score)
-                    })
-                    .filter(|(_, score)| *score >= thresh)
-                    .collect();
+                                SearchResult::Command(_) => unreachable!(),
+                            };
+                            (f, score)
+                        })
+                        .filter(|(_, score)| *score >= thresh)
+                        .collect();
                 all.sort_by(|a, b| b.1.total_cmp(&a.1));
                 Ok(all.into_iter().map(|(com, _)| com.clone()).collect())
             }
