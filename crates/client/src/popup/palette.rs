@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::Popup;
 use crate::{
-    App, Screens,
+    App, Screens, local_db,
     popup::{InfoPopup, contact::ContactPopup},
 };
 use anyhow::{Result, anyhow};
@@ -102,7 +102,11 @@ impl SearchResult {
                 }
             }
             Self::Contact(c) => {
-                app.popup = Some(Box::new(ContactPopup { contact: c.clone() }));
+                app.popup = Some(Box::new(ContactPopup {
+                    contact: c.clone(),
+                    groups: local_db::get_user_conversations(&c.id, &app.db).await?,
+                    latest_msg: None,
+                }));
                 Ok(true)
             }
             _ => Err(anyhow!("TBA")),

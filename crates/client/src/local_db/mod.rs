@@ -262,6 +262,110 @@ pub async fn mark_as_read(conv_id: &Uuid, pool: &SqlitePool) -> anyhow::Result<(
     Ok(())
 }
 
+pub async fn get_user_conversations(
+    user_id: &Uuid,
+    pool: &SqlitePool,
+) -> anyhow::Result<Vec<Conversation>> {
+    let mut convs: Vec<Conversation> = sqlx::query!(
+        r#"
+        SELECT
+            c.id,
+            c.created_at,
+            c.type AS conv_type,
+            c.name,
+            m.created_at AS mes_created,
+            m.id AS mes_id,
+            m.content AS mes_content,
+            m.sender_id AS mes_sender,
+            m.edited_at AS mes_edited_at,
+            m.deleted_at AS mes_deleted_at
+        FROM conversations c
+        JOIN conversation_members cm ON cm.conversation_id = c.id
+        LEFT JOIN messages m ON m.id = (
+            SELECT m2.id
+            FROM messages m2
+            WHERE m2.conversation_id = c.id
+            ORDER BY m2.created_at DESC, m2.id DESC
+            LIMIT 1
+        )
+        WHERE cm.user_id = $1
+        ORDER BY mes_created DESC, mes_id DESC
+        "#,
+        user_id.to_string()
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .filter_map(|f| {
+        Some(Conversation {
+            id: Uuid::from_str(&f.id).ok()?,
+            users: Vec::new(),
+            conversation_type: match f.conv_type.as_str() {
+                "dm" => ConversationType::DM,
+                "group" => ConversationType::Group,
+                _ => return None,
+            },
+            created_at: DateTime::parse_from_rfc3339(&f.created_at)
+                .ok()?
+                .with_timezone(&Utc),
+            name: f.name,
+            latest_message: if let Some(id) = f.mes_id
+                && let Some(sender_id) = f.mes_sender
+                && let Some(content) = f.mes_content
+                && let Some(created_at) = f.mes_created
+            {
+                Some(Message {
+                    id: Uuid::from_str(&id).ok()?,
+                    sender_id: Uuid::from_str(&sender_id).ok()?,
+                    content,
+                    conversation_id: Uuid::from_str(&f.id).ok()?,
+                    created_at: DateTime::parse_from_rfc3339(&created_at)
+                        .ok()?
+                        .with_timezone(&Utc),
+                    edited_at: f
+                        .mes_edited_at
+                        .map(|f| DateTime::parse_from_rfc3339(&f).map(|a| a.with_timezone(&Utc)))
+                        .transpose()
+                        .ok()?,
+                    deleted_at: f
+                        .mes_deleted_at
+                        .map(|a| DateTime::parse_from_rfc3339(&a).map(|a| a.with_timezone(&Utc)))
+                        .transpose()
+                        .ok()?,
+                })
+            } else {
+                None
+            },
+        })
+    })
+    .collect();
+
+    for conv in convs.iter_mut() {
+        conv.users = sqlx::query!(
+            r#"
+            SELECT c.user_id AS id, c.display_name, c.username
+            FROM contacts c
+            JOIN conversation_members cm ON cm.user_id = c.user_id
+            WHERE cm.conversation_id = $1
+            "#,
+            conv.id
+        )
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .filter_map(|r| {
+            Some(User {
+                id: Uuid::from_str(&r.id).ok()?,
+                username: r.username,
+                display_name: r.display_name.unwrap_or_default(),
+            })
+        })
+        .collect();
+    }
+
+    Ok(convs)
+}
+
 pub async fn get_conversation(
     conv_id: &Uuid,
     pool: &SqlitePool,

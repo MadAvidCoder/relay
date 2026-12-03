@@ -4,10 +4,11 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
     style::{Color, Style, Stylize},
+    symbols,
     text::Line,
     widgets::{Block, Borders, Clear, Paragraph},
 };
-use relay_common::{ClientProtocol, ConversationType, User};
+use relay_common::{ClientProtocol, Conversation, ConversationType, Message, User};
 
 use crate::{App, Screens};
 
@@ -17,6 +18,8 @@ use anyhow::Result;
 #[derive(Debug)]
 pub struct ContactPopup {
     pub contact: User,
+    pub latest_msg: Option<Message>,
+    pub groups: Vec<Conversation>,
 }
 
 #[async_trait(?Send)]
@@ -85,6 +88,7 @@ impl Popup for ContactPopup {
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(1),
+                Constraint::Length(1),
                 Constraint::Fill(1),
                 Constraint::Length(2),
             ])
@@ -92,7 +96,6 @@ impl Popup for ContactPopup {
 
         frame.render_widget(
             Paragraph::new(Line::from(vec![
-                " ".into(),
                 self.contact
                     .display_name
                     .clone()
@@ -104,12 +107,44 @@ impl Popup for ContactPopup {
                     .italic()
                     .dim()
                     .light_red(),
-                " ".into(),
             ]))
             .centered()
             .style(Style::default().bg(Color::Black)),
             chunks[0],
         );
+
+        let main_chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(chunks[2]);
+
+        let mut groups = vec![Line::from("Shared Groups").bold()];
+        for group in &self.groups {
+            groups.push(Line::from(
+                group
+                    .name
+                    .clone()
+                    // TODO: Verify why a blank row is appearing; likely dm formatting
+                    .and_then(|x| if x.is_empty() { None } else { Some(x) })
+                    .unwrap_or(
+                        group
+                            .users
+                            .iter()
+                            .take(2)
+                            .map(|x| {
+                                let y = x.display_name.trim();
+                                if y.is_empty() { x.username.trim() } else { y }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+            )); // TODO: better group name formatting
+        }
+
+        frame.render_widget(Block::default().borders(Borders::TOP), chunks[1]);
+
+        frame.render_widget(Paragraph::new("Latest Message"), main_chunks[0]);
+        frame.render_widget(Paragraph::new(groups), main_chunks[1]);
         frame.render_widget(
             Paragraph::new("Enter: Message | Y: Edit | Esc: Close")
                 .centered()
@@ -121,7 +156,7 @@ impl Popup for ContactPopup {
                         .dim()
                         .bg(Color::Black),
                 ),
-            chunks[2],
+            chunks[3],
         );
     }
 }
