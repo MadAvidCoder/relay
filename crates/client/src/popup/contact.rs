@@ -4,7 +4,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
     style::{Color, Style, Stylize},
-    text::Line,
+    text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
 };
 use relay_common::User;
@@ -52,11 +52,14 @@ impl Popup for ContactPopup {
             .split(inner);
 
         frame.render_widget(
-            Paragraph::new(vec![
-                Line::from(self.contact.display_name.clone().bold().light_red()), //TODO maybe nicer styling/big text?
-                Line::from(""),
-                Line::from(format!("@{}", self.contact.username).italic().dim().red()),
-            ])
+            Paragraph::new(Line::from(vec![
+                self.contact.display_name.clone().bold().light_red(), //TODO maybe nicer styling/big text?
+                " ".into(),
+                format!("(@{})", self.contact.username)
+                    .italic()
+                    .dim()
+                    .light_red(),
+            ]))
             .centered()
             .style(Style::default().bg(Color::Black)),
             chunks[0],
