@@ -575,8 +575,17 @@ impl App {
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
                     t.set_block(Block::default().borders(Borders::BOTTOM));
-                    let all: Vec<palette::SearchResult> =
-                        self.contacts.iter().map(Into::into).collect();
+                    let all: Vec<palette::SearchResult> = self
+                        .contacts
+                        .iter()
+                        .filter_map(|x| {
+                            if x.id != self.user.clone().map(|x| x.id).unwrap_or(Uuid::nil()) {
+                                Some(x.into())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
                     self.popup = Some(Box::new(PalettePopup {
                         text: t,
                         scroll: ScrollbarState::new(all.len()).viewport_content_length(10),

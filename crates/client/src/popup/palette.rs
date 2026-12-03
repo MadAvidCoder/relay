@@ -409,17 +409,27 @@ impl Popup for PalettePopup {
                         && self.text.lines()[0].trim().is_empty() =>
                 {
                     self.mode = command;
-                    self.all = match self.mode {
-                        CommandMode::SearchContacts => {
-                            app.contacts.iter().map(Into::into).collect()
-                        }
-                        CommandMode::SearchConvs => {
-                            app.conversations.iter().map(|x| (&x.0).into()).collect()
-                        }
-                        CommandMode::SearchMsgs => todo!(), // TODO
+                    self.all =
+                        match self.mode {
+                            CommandMode::SearchContacts => {
+                                if let Some(u) = &app.user {
+                                    app.contacts
+                                        .iter()
+                                        .filter_map(|x| {
+                                            if x.id != u.id { Some(x.into()) } else { None }
+                                        })
+                                        .collect()
+                                } else {
+                                    Vec::new()
+                                }
+                            }
+                            CommandMode::SearchConvs => {
+                                app.conversations.iter().map(|x| (&x.0).into()).collect()
+                            }
+                            CommandMode::SearchMsgs => todo!(), // TODO
 
-                        CommandMode::Command => unreachable!(),
-                    };
+                            CommandMode::Command => unreachable!(),
+                        };
                     self.results = self.all.clone();
                     self.selection = Some(0);
                 }
@@ -593,11 +603,23 @@ impl Command {
                 Ok(true)
             }
             Command::SearchContacts => {
-                palette.mode = CommandMode::SearchContacts;
-                palette.all = app.contacts.iter().map(Into::into).collect();
-                palette.results = palette.all.clone();
-                palette.selection = Some(0);
-                palette.text.clear();
+                if let Some(user) = &app.user {
+                    palette.mode = CommandMode::SearchContacts;
+                    palette.all = app
+                        .contacts
+                        .iter()
+                        .filter_map(|x| {
+                            if x.id != user.id {
+                                Some(x.into())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    palette.results = palette.all.clone();
+                    palette.selection = Some(0);
+                    palette.text.clear();
+                }
                 Ok(false)
             }
             Command::SearchConvs => {
