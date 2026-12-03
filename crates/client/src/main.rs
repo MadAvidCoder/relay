@@ -645,6 +645,7 @@ impl App {
                         draft.set_cursor_style(Style::default());
                     }
                 } else if let Event::Mouse(e) = event {
+                    // TODO: detect focus based on mouse pos
                     match focus {
                         FocusPoints::Conversations => match e.kind {
                             MouseEventKind::ScrollUp => {
