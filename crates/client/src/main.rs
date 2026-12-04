@@ -525,6 +525,7 @@ impl App {
                         text: t,
                         scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
                         selection: Some(0usize),
+                        cur_user: self.user.as_ref().map(|x| x.id).unwrap_or(Uuid::nil()),
                         results: all.clone(),
                         all,
                         mode: palette::CommandMode::Command,
@@ -542,6 +543,7 @@ impl App {
                         self.conversations.iter().map(|x| (&x.0).into()).collect();
                     self.popup = Some(Box::new(PalettePopup {
                         text: t,
+                        cur_user: self.user.as_ref().map(|x| x.id).unwrap_or(Uuid::nil()),
                         scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
                         selection: Some(0usize),
                         results: all.clone(),
@@ -557,12 +559,13 @@ impl App {
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
                     t.set_block(Block::default().borders(Borders::BOTTOM));
-                    let all: Vec<palette::SearchResult> = Vec::new(); //TODO
+                    let all: Vec<palette::SearchResult> = Vec::new(); //TODO message searching
                     self.popup = Some(Box::new(PalettePopup {
                         text: t,
                         scroll: ScrollbarState::new(all.len()).viewport_content_length(10),
                         selection: Some(0usize),
                         results: all.clone(),
+                        cur_user: self.user.as_ref().map(|x| x.id).unwrap_or(Uuid::nil()),
                         all,
                         mode: palette::CommandMode::SearchMsgs,
                     }));
@@ -592,6 +595,7 @@ impl App {
                         selection: Some(0usize),
                         results: all.clone(),
                         all,
+                        cur_user: self.user.as_ref().map(|x| x.id).unwrap_or(Uuid::nil()),
                         mode: palette::CommandMode::SearchContacts,
                     }));
                 } else if let Event::Key(k) = event

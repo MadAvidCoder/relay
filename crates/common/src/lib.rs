@@ -82,6 +82,90 @@ pub struct Conversation {
     pub created_at: DateTime<Utc>,
 }
 
+impl Conversation {
+    pub fn render_name(&self, cur_user: Uuid, contacts: &[User]) -> String {
+        match self.conversation_type {
+            ConversationType::DM => {
+                let cur_us_pos = self.users.iter().position(|p| p.id == cur_user);
+                let sender_id = if let Some(pos) = cur_us_pos {
+                    self.users
+                        .get(match pos {
+                            0 => 1,
+                            1 => 0,
+                            _ => 0,
+                        })
+                        .map(|a| a.id)
+                } else {
+                    self.users.first().map(|x| x.id)
+                };
+                sender_id
+                    .and_then(|s| {
+                        contacts
+                            .iter()
+                            .find(|f| f.id == s)
+                            .map(|x| x.display_name.clone())
+                    })
+                    .unwrap_or(format!(
+                        "@{}",
+                        sender_id
+                            .and_then(|s| {
+                                contacts
+                                    .iter()
+                                    .find(|f| f.id == s)
+                                    .map(|x| x.username.clone())
+                            })
+                            .unwrap_or(String::new())
+                    ))
+            }
+            ConversationType::Group => {
+                if let Some(name) = self.name.clone() {
+                    name
+                } else {
+                    let cur_us_pos = self.users.iter().position(|p| p.id == cur_user);
+                    let users = if let Some(pos) = cur_us_pos {
+                        let mut all_users = self.users.clone();
+                        all_users.remove(pos);
+                        all_users
+                    } else {
+                        self.users.clone()
+                    };
+                    if users.len() > 2 {
+                        format!(
+                            "{} +{}",
+                            users[..2]
+                                .iter()
+                                .map(|u| {
+                                    let d = u.display_name.trim();
+                                    if d.is_empty() {
+                                        format!("@{}", u.username)
+                                    } else {
+                                        d.to_string()
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            users.len() + 1
+                        )
+                    } else {
+                        users
+                            .iter()
+                            .map(|u| {
+                                let d = u.display_name.trim();
+                                if d.is_empty() {
+                                    format!("@{}", u.username)
+                                } else {
+                                    d.to_string()
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Message {
     pub id: Uuid,

@@ -348,7 +348,7 @@ pub async fn get_user_conversations(
             JOIN conversation_members cm ON cm.user_id = c.user_id
             WHERE cm.conversation_id = $1
             "#,
-            conv.id
+            &conv.id.to_string()
         )
         .fetch_all(pool)
         .await?

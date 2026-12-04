@@ -9,6 +9,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph},
 };
 use relay_common::{ClientProtocol, Conversation, ConversationType, Message, User};
+use uuid::Uuid;
 
 use crate::{App, Screens};
 
@@ -20,6 +21,7 @@ pub struct ContactPopup {
     pub contact: User,
     pub latest_msg: Option<Message>,
     pub groups: Vec<Conversation>,
+    pub selfid: Uuid,
 }
 
 #[async_trait(?Send)]
@@ -70,7 +72,7 @@ impl Popup for ContactPopup {
         Ok(false)
     }
 
-    fn draw(&mut self, frame: &mut Frame, _contacts: &[User]) {
+    fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);
@@ -120,25 +122,7 @@ impl Popup for ContactPopup {
 
         let mut groups = vec![Line::from("Shared Groups").bold()];
         for group in &self.groups {
-            groups.push(Line::from(
-                group
-                    .name
-                    .clone()
-                    // TODO: Verify why a blank row is appearing; likely dm formatting
-                    .and_then(|x| if x.is_empty() { None } else { Some(x) })
-                    .unwrap_or(
-                        group
-                            .users
-                            .iter()
-                            .take(2)
-                            .map(|x| {
-                                let y = x.display_name.trim();
-                                if y.is_empty() { x.username.trim() } else { y }
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    ),
-            )); // TODO: better group name formatting
+            groups.push(Line::from(group.render_name(self.selfid, contacts)));
         }
 
         frame.render_widget(Block::default().borders(Borders::TOP), chunks[1]);

@@ -29,45 +29,10 @@ pub enum SearchResult {
     Contact(User),
 }
 impl SearchResult {
-    pub fn as_line(&'_ self) -> Line<'_> {
+    pub fn as_line(&'_ self, cur_user: Uuid, contacts: &[User]) -> Line<'_> {
         match self {
             SearchResult::Command(command) => Line::from(command.to_string()),
-            SearchResult::Conversation(conv) => {
-                // TODO: proper dm naming rendering so is consistent w/ main.rs conv list
-                Line::from(Span::from(conv.name.clone().unwrap_or(
-                    if conv.users.len() > 2 {
-                        format!(
-                            "{} +{}",
-                            conv.users[..2]
-                                .iter()
-                                .map(|u| {
-                                    let d = u.display_name.trim();
-                                    if d.is_empty() {
-                                        format!("@{}", u.username)
-                                    } else {
-                                        d.to_string()
-                                    }
-                                })
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                            conv.users.len() + 1
-                        )
-                    } else {
-                        conv.users
-                            .iter()
-                            .map(|u| {
-                                let d = u.display_name.trim();
-                                if d.is_empty() {
-                                    format!("@{}", u.username)
-                                } else {
-                                    d.to_string()
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    },
-                )))
-            }
+            SearchResult::Conversation(conv) => Line::from(conv.render_name(cur_user, contacts)),
             SearchResult::Message(msg) => Line::from(Span::from(msg.content.as_str())), // TODO: nicer formatting. perhaps highlight identified bit or smth, and truncate better
             SearchResult::Contact(user) => Line::from(vec![
                 Span::from(user.display_name.as_str()),
@@ -104,6 +69,7 @@ impl SearchResult {
             Self::Contact(c) => {
                 app.popup = Some(Box::new(ContactPopup {
                     contact: c.clone(),
+                    selfid: app.user.as_ref().map(|x| x.id).unwrap_or(Uuid::nil()),
                     groups: local_db::get_user_conversations(&c.id, &app.db).await?,
                     latest_msg: None,
                 }));
@@ -245,11 +211,12 @@ pub struct PalettePopup {
     pub results: Vec<SearchResult>,
     pub scroll: ScrollbarState,
     pub mode: CommandMode,
+    pub cur_user: Uuid,
 }
 
 #[async_trait(?Send)]
 impl Popup for PalettePopup {
-    fn draw(&mut self, frame: &mut Frame, _contacts: &[User]) {
+    fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);
@@ -348,7 +315,7 @@ impl Popup for PalettePopup {
                 self.results
                     .iter()
                     .map(|comm| {
-                        comm.as_line().fg(
+                        comm.as_line(self.cur_user, contacts).fg(
                             if let Some(sel) = &self.selection
                                 && self.results.iter().position(|x| x == comm) == Some(*sel)
                             {
