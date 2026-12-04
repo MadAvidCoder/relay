@@ -7,7 +7,7 @@ use futures_util::{SinkExt, StreamExt, future::try_join_all};
 use popup::Popup;
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, Direction, HorizontalAlignment, Layout, Rect},
+    layout::{Alignment, Constraint, Direction, HorizontalAlignment, Layout, Position, Rect},
     style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::{
@@ -83,6 +83,9 @@ enum Screens {
         message_scroll: ScrollbarState,
         conv_height: usize,
         last_msgs_len: Option<usize>,
+        conv_area: Option<Rect>,
+        msg_area: Option<Rect>,
+        draft_area: Option<Rect>,
     },
 }
 
@@ -196,6 +199,9 @@ impl App {
                     conv_height: 16,
                     message_scroll: ScrollbarState::new(0),
                     last_msgs_len: None,
+                    msg_area: None,
+                    conv_area: None,
+                    draft_area: None,
                 };
                 self.tx.send(ClientProtocol::GetConversations).await?;
             }
@@ -521,6 +527,9 @@ impl App {
                 conv_height,
                 message_scroll,
                 last_msgs_len: _,
+                conv_area,
+                draft_area,
+                msg_area,
             } => {
                 if let Event::Key(k) = event
                     && k.is_press()
@@ -677,30 +686,102 @@ impl App {
                     }
                 } else if let Event::Mouse(e) = event {
                     // TODO: detect focus based on mouse pos
-                    match focus {
-                        FocusPoints::Conversations => match e.kind {
-                            MouseEventKind::ScrollUp => {
-                                scroll.prev();
-                                scroll.prev();
+                    if let Some(conv_area) = conv_area
+                        && let Some(msg_area) = msg_area
+                        && let Some(draft_area) = draft_area
+                    {
+                        if conv_area.contains(Position {
+                            x: e.column,
+                            y: e.row,
+                        }) {
+                            match e.kind {
+                                MouseEventKind::ScrollUp => {
+                                    scroll.prev();
+                                    scroll.prev();
+                                }
+                                MouseEventKind::ScrollDown => {
+                                    scroll.next();
+                                    scroll.next();
+                                }
+                                MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
+                                    *focus = FocusPoints::Conversations;
+                                    *selected_conv = self
+                                        .conversations
+                                        .get(
+                                            ((e.row
+                                                .saturating_sub(conv_area.top())
+                                                .saturating_sub(1)
+                                                .saturating_add(scroll.get_position() as u16))
+                                                / 3)
+                                                as usize,
+                                        )
+                                        .map(|x| x.0.id);
+                                    *active_conv = self
+                                        .conversations
+                                        .get(
+                                            ((e.row
+                                                .saturating_sub(conv_area.top())
+                                                .saturating_sub(1)
+                                                .saturating_add(scroll.get_position() as u16))
+                                                / 3)
+                                                as usize,
+                                        )
+                                        .map(|x| x.0.id);
+                                }
+                                _ => {}
                             }
-                            MouseEventKind::ScrollDown => {
-                                scroll.next();
-                                scroll.next();
+                        } else if msg_area.contains(Position {
+                            x: e.column,
+                            y: e.row,
+                        }) {
+                            match e.kind {
+                                MouseEventKind::ScrollUp => {
+                                    message_scroll.prev();
+                                    message_scroll.prev();
+                                }
+                                MouseEventKind::ScrollDown => {
+                                    message_scroll.next();
+                                    message_scroll.next();
+                                }
+                                MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
+                                    *focus = FocusPoints::Messages;
+                                }
+                                _ => {}
                             }
+                        } else if draft_area.contains(Position {
+                            x: e.column,
+                            y: e.row,
+                        }) && e.kind
+                            == MouseEventKind::Down(crossterm::event::MouseButton::Left)
+                        {
+                            *focus = FocusPoints::Draft;
+                        }
+                    } else {
+                        match focus {
+                            FocusPoints::Conversations => match e.kind {
+                                MouseEventKind::ScrollUp => {
+                                    scroll.prev();
+                                    scroll.prev();
+                                }
+                                MouseEventKind::ScrollDown => {
+                                    scroll.next();
+                                    scroll.next();
+                                }
+                                _ => {}
+                            },
+                            FocusPoints::Messages => match e.kind {
+                                MouseEventKind::ScrollUp => {
+                                    message_scroll.prev();
+                                    message_scroll.prev();
+                                }
+                                MouseEventKind::ScrollDown => {
+                                    message_scroll.next();
+                                    message_scroll.next();
+                                }
+                                _ => {}
+                            },
                             _ => {}
-                        },
-                        FocusPoints::Messages => match e.kind {
-                            MouseEventKind::ScrollUp => {
-                                message_scroll.prev();
-                                message_scroll.prev();
-                            }
-                            MouseEventKind::ScrollDown => {
-                                message_scroll.next();
-                                message_scroll.next();
-                            }
-                            _ => {}
-                        },
-                        _ => {}
+                        }
                     }
                 } else if let Event::Key(k) = event
                     && k.is_press()
@@ -1138,7 +1219,10 @@ impl App {
                 scroll,
                 conv_height,
                 message_scroll,
+                msg_area,
+                conv_area,
                 last_msgs_len,
+                draft_area,
             } => {
                 let cols = Layout::horizontal(vec![
                     Constraint::Percentage(18),
@@ -1169,6 +1253,7 @@ impl App {
                     conv_height,
                     &self.contacts,
                 );
+                *conv_area = Some(l_rows[0]);
                 Self::draw_name(
                     frame,
                     l_rows[1],
@@ -1192,7 +1277,9 @@ impl App {
                     message_scroll,
                     last_msgs_len,
                 );
+                *msg_area = Some(rows[0]);
                 Self::draw_input(frame, rows[1], *focus == FocusPoints::Draft, draft);
+                *draft_area = Some(rows[1])
             }
             Screens::Loading => {
                 frame.render_widget(
