@@ -685,7 +685,6 @@ impl App {
                         draft.set_cursor_style(Style::default());
                     }
                 } else if let Event::Mouse(e) = event {
-                    // TODO: detect focus based on mouse pos
                     if let Some(conv_area) = conv_area
                         && let Some(msg_area) = msg_area
                         && let Some(draft_area) = draft_area
