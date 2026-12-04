@@ -192,7 +192,7 @@ impl App {
                 self.user = Some(user);
                 self.screen = Screens::Main {
                     draft: t,
-                    selected_conv: self.conversations.first().map(|a| a.0.id),
+                    selected_conv: None,
                     active_conv: None,
                     scroll: ScrollbarState::new(0),
                     focus: FocusPoints::Conversations,
@@ -242,15 +242,6 @@ impl App {
                         Vec::new()
                     },
                 );
-                if let Screens::Main {
-                    selected_conv,
-                    active_conv,
-                    ..
-                } = &mut self.screen
-                {
-                    *selected_conv = Some(conversation.id);
-                    *active_conv = *selected_conv
-                }
                 self.conversations.insert(0, (conversation, 0));
             }
             ServerProtocol::NewMessage {
@@ -374,16 +365,6 @@ impl App {
                 self.conversations.sort_by_key(|f| {
                     std::cmp::Reverse(f.0.latest_message.as_ref().map(|f| f.created_at))
                 });
-                if let Screens::Main {
-                    selected_conv,
-                    active_conv,
-                    ..
-                } = &mut self.screen
-                    && active_conv.is_none()
-                {
-                    *selected_conv = self.conversations.first().map(|c| c.0.id);
-                    *active_conv = None;
-                }
             }
             ServerProtocol::AllUsers {
                 users,
