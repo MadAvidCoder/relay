@@ -182,9 +182,22 @@ impl CommandMode {
                         .map(|f| {
                             let q = query.trim();
                             let score = match f {
-                                // TODO: DMs and unamed groups
                                 SearchResult::Conversation(c) => {
                                     Self::matches(c.name.as_deref().unwrap_or(""), q)
+                                        .max(
+                                            c.users
+                                                .iter()
+                                                .map(|x| Self::matches(&x.display_name, q))
+                                                .max_by(f64::total_cmp)
+                                                .unwrap_or(0f64),
+                                        )
+                                        .max(
+                                            c.users
+                                                .iter()
+                                                .map(|x| Self::matches(&x.username, q))
+                                                .max_by(f64::total_cmp)
+                                                .unwrap_or(0f64),
+                                        )
                                 }
                                 SearchResult::Message(m) => Self::matches(&m.content, q),
                                 SearchResult::Contact(c) => Self::matches(&c.display_name, q)

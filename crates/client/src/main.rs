@@ -331,8 +331,20 @@ impl App {
                 }
                 let user_id = self.user.as_ref().map(|i| i.id).unwrap_or(Uuid::nil());
                 self.conversations = try_join_all(conversations.into_iter().map(|f| async {
-                    let unread_count = local_db::get_unread(&f.id, &user_id, &self.db).await?;
-                    Ok::<(Conversation, usize), anyhow::Error>((f, unread_count))
+                    let mut g = f;
+                    let unread_count = local_db::get_unread(&g.id, &user_id, &self.db).await?;
+                    g.users.iter_mut().for_each(|x| {
+                        x.display_name = self
+                            .contacts
+                            .iter()
+                            .find(|z| z.id == x.id)
+                            .and_then(|q| {
+                                let y = q.display_name.clone();
+                                if y.trim().is_empty() { None } else { Some(y) }
+                            })
+                            .unwrap_or(x.display_name.clone())
+                    });
+                    Ok::<(Conversation, usize), anyhow::Error>((g, unread_count))
                 }))
                 .await?;
                 for conv in &self.conversations {
