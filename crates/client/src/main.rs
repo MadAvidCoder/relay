@@ -571,7 +571,13 @@ impl App {
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
                     t.set_block(Block::default().borders(Borders::BOTTOM));
-                    let all: Vec<palette::SearchResult> = Vec::new(); //TODO message searching
+                    let all: Vec<palette::SearchResult> = self
+                        .messages
+                        .values()
+                        .flatten()
+                        .cloned()
+                        .map(palette::SearchResult::Message)
+                        .collect();
                     self.popup = Some(Box::new(PalettePopup {
                         text: t,
                         scroll: ScrollbarState::new(all.len()).viewport_content_length(10),

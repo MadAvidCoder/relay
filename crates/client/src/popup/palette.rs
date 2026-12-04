@@ -199,7 +199,13 @@ impl CommandMode {
                                                 .unwrap_or(0f64),
                                         )
                                 }
-                                SearchResult::Message(m) => Self::matches(&m.content, q),
+                                SearchResult::Message(m) => {
+                                    if m.content.to_lowercase().contains(q) {
+                                        1.0
+                                    } else {
+                                        0.0
+                                    }
+                                }
                                 SearchResult::Contact(c) => Self::matches(&c.display_name, q)
                                     .max(Self::matches(&c.username, q)),
 
@@ -410,7 +416,13 @@ impl Popup for PalettePopup {
                             CommandMode::SearchConvs => {
                                 app.conversations.iter().map(|x| (&x.0).into()).collect()
                             }
-                            CommandMode::SearchMsgs => todo!(), // TODO
+                            CommandMode::SearchMsgs => app
+                                .messages
+                                .values()
+                                .flatten()
+                                .cloned()
+                                .map(SearchResult::Message)
+                                .collect(),
 
                             CommandMode::Command => unreachable!(),
                         };
@@ -616,7 +628,13 @@ impl Command {
             }
             Command::SearchMsgs => {
                 palette.mode = CommandMode::SearchMsgs;
-                palette.all = Vec::new(); //TODO
+                palette.all = app
+                    .messages
+                    .values()
+                    .flatten()
+                    .cloned()
+                    .map(SearchResult::Message)
+                    .collect();
                 palette.results = palette.all.clone();
                 palette.selection = Some(0);
                 palette.text.clear();
