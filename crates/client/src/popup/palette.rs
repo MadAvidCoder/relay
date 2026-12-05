@@ -29,18 +29,43 @@ pub enum SearchResult {
     Contact(User),
 }
 impl SearchResult {
-    pub fn as_line(&'_ self, cur_user: Uuid, contacts: &[User]) -> Line<'_> {
+    pub fn len(&self) -> usize {
         match self {
-            SearchResult::Command(command) => Line::from(command.to_string()),
-            SearchResult::Conversation(conv) => Line::from(conv.render_name(cur_user, contacts)),
-            SearchResult::Message(msg) => Line::from(Span::from(msg.content.as_str())), // TODO: nicer formatting. perhaps highlight identified bit or smth, and truncate better
-            SearchResult::Contact(user) => Line::from(vec![
-                Span::from(user.display_name.as_str()),
-                Span::from(" "),
-                Span::from(user.username.as_str()).italic().dim(),
-            ]),
+            SearchResult::Command(_) => 1,
+            SearchResult::Conversation(_) => 1,
+            SearchResult::Message(msg) => msg.content.lines().count() + 1,
+            SearchResult::Contact(_) => 1,
         }
-        .bold()
+    }
+
+    pub fn as_line(&'_ self, cur_user: Uuid, contacts: &[User]) -> Vec<Line<'_>> {
+        match self {
+            SearchResult::Command(command) => vec![Line::from(command.to_string()).bold()],
+            SearchResult::Conversation(conv) => {
+                vec![Line::from(conv.render_name(cur_user, contacts)).bold()]
+            }
+            SearchResult::Message(msg) => {
+                let mut v: Vec<Line<'_>> = msg
+                    .content
+                    .lines()
+                    .map(|f| Line::from(Span::from(f)))
+                    .collect();
+                v.push(Line::from(""));
+                v
+            } // TODO: nicer formatting. perhaps highlight identified bit or smth, and truncate better
+            SearchResult::Contact(user) => vec![
+                Line::from(vec![
+                    Span::from(user.display_name.as_str()),
+                    if user.display_name.is_empty() {
+                        "@".italic().dim()
+                    } else {
+                        " ".into()
+                    },
+                    Span::from(user.username.as_str()).italic().dim(),
+                ])
+                .bold(),
+            ],
+        }
     }
 
     pub async fn execute(&self, popup: &mut PalettePopup, app: &mut App) -> Result<bool> {
@@ -312,24 +337,33 @@ impl Popup for PalettePopup {
             .scroll
             .content_length(
                 self.results
-                    .len()
+                    .iter()
+                    .map(|s| s.len())
+                    .sum::<usize>()
                     .saturating_sub(res_chunks[2].height as usize)
                     .max(1),
             )
             .viewport_content_length(res_chunks[2].height as usize);
         if let Some(sel) = &self.selection {
-            if *sel < self.scroll.get_position() {
-                self.scroll = self.scroll.position(*sel);
-            } else if *sel >= self.scroll.get_position() + (res_chunks[2].height as usize) {
-                self.scroll = self
-                    .scroll
-                    .position(*sel - (res_chunks[2].height as usize) + 1);
+            let sel_pos: usize = self.results.iter().take(*sel).map(|s| s.len()).sum();
+            if sel_pos < self.scroll.get_position() {
+                self.scroll = self.scroll.position(sel_pos);
+            } else if sel_pos + self.results[*sel].len().min(res_chunks[2].height as usize) // TODO : handle no vlaues
+                >= self.scroll.get_position() + (res_chunks[2].height as usize)
+            {
+                self.scroll = self.scroll.position(
+                    (sel_pos + self.results[*sel].len().min(res_chunks[2].height as usize))
+                        - (res_chunks[2].height as usize),
+                );
             }
         };
+
         self.scroll = self.scroll.position(
             self.scroll.get_position().min(
                 self.results
-                    .len()
+                    .iter()
+                    .map(|x| x.len())
+                    .sum::<usize>()
                     .saturating_sub((res_chunks[2].height) as usize),
             ),
         );
@@ -374,17 +408,22 @@ impl Popup for PalettePopup {
             Paragraph::new(
                 self.results
                     .iter()
-                    .map(|comm| {
-                        comm.as_line(self.cur_user, contacts).fg(
-                            if let Some(sel) = &self.selection
-                                && self.results.iter().position(|x| x == comm) == Some(*sel)
-                            {
-                                self.mode.to_colour()
-                                // Color::Cyan
-                            } else {
-                                Color::Reset
-                            },
-                        )
+                    .flat_map(|comm| {
+                        comm.as_line(self.cur_user, contacts)
+                            .into_iter()
+                            .map(|x| {
+                                x.fg(
+                                    if let Some(sel) = &self.selection
+                                        && self.results.iter().position(|x| x == comm) == Some(*sel)
+                                    {
+                                        self.mode.to_colour()
+                                        // Color::Cyan
+                                    } else {
+                                        Color::Reset
+                                    },
+                                )
+                            })
+                            .collect::<Vec<Line>>()
                     })
                     .collect::<Vec<Line>>(),
             )

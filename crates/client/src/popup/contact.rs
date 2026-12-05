@@ -120,14 +120,35 @@ impl Popup for ContactPopup {
             .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
             .split(chunks[2]);
 
-        let mut groups = vec![Line::from("Shared Groups").bold()];
-        for group in &self.groups {
-            groups.push(Line::from(group.render_name(self.selfid, contacts)));
+        let mut groups = vec![Line::from("Shared Groups").underlined().italic().bold()];
+        if self.groups.len() <= main_chunks[1].height.saturating_sub(1) as usize {
+            for group in &self.groups {
+                groups.push(Line::from(group.render_name(self.selfid, contacts)));
+            }
+        } else {
+            for group in self
+                .groups
+                .iter()
+                .take(main_chunks[1].height.saturating_sub(2) as usize)
+            {
+                groups.push(Line::from(group.render_name(self.selfid, contacts)));
+            }
+            groups.push(
+                Line::from(format!(
+                    " +{} more",
+                    self.groups.len() - main_chunks[1].height.saturating_sub(2) as usize
+                ))
+                .dim()
+                .italic(),
+            )
         }
 
         frame.render_widget(Block::default().borders(Borders::TOP), chunks[1]);
 
-        frame.render_widget(Paragraph::new("Latest Message"), main_chunks[0]);
+        frame.render_widget(
+            Paragraph::new("Latest Message".underlined().italic().bold()),
+            main_chunks[0],
+        );
         frame.render_widget(Paragraph::new(groups), main_chunks[1]);
         frame.render_widget(
             Paragraph::new("Enter: Message | Y: Edit | Esc: Close")
