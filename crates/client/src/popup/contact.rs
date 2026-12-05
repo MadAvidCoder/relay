@@ -157,7 +157,7 @@ impl Popup for ContactPopup {
                 {
                     y.push(Line::from(format!("│ {} ", line)));
                 }
-                y.push(Line::from(vec!["│ ".into(), "(...)".dim().italic()])); // TODO: maybe top and tail instead?
+                y.push(Line::from(vec!["│ ".into(), "...".dim()])); // TODO: maybe top and tail instead?
             } else {
                 for line in latest.content.lines() {
                     y.push(Line::from(format!("│ {} ", line)));
