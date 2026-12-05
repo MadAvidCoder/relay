@@ -82,10 +82,12 @@ impl SearchResult {
                     selected_conv,
                     message_scroll,
                     msg_area,
+                    highlighted,
                     ..
                 } = &mut app.screen
                 {
                     *active_conv = Some(m.conversation_id);
+                    *highlighted = Some(m.id);
                     *selected_conv = Some(m.conversation_id);
                     *message_scroll = message_scroll.position({
                         let blank = Vec::new();

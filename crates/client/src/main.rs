@@ -82,6 +82,7 @@ enum Screens {
         scroll: ScrollbarState,
         message_scroll: ScrollbarState,
         conv_height: usize,
+        highlighted: Option<Uuid>,
         last_msgs_len: Option<usize>,
         conv_area: Option<Rect>,
         msg_area: Option<Rect>,
@@ -192,6 +193,7 @@ impl App {
                 self.user = Some(user);
                 self.screen = Screens::Main {
                     draft: t,
+                    highlighted: None,
                     selected_conv: None,
                     active_conv: None,
                     scroll: ScrollbarState::new(0),
@@ -521,6 +523,7 @@ impl App {
                 last_msgs_len: _,
                 conv_area,
                 draft_area,
+                highlighted,
                 msg_area,
             } => {
                 if let Event::Key(k) = event
@@ -528,6 +531,7 @@ impl App {
                     && k.code == KeyCode::Char('k')
                     && k.modifiers.contains(KeyModifiers::CONTROL)
                 {
+                    *highlighted = None;
                     let mut t = Box::new(TextArea::default());
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
@@ -548,6 +552,7 @@ impl App {
                     && (k.code == KeyCode::Char('#') || k.code == KeyCode::Char('3'))
                     && k.modifiers.contains(KeyModifiers::CONTROL)
                 {
+                    *highlighted = None;
                     let mut t = Box::new(TextArea::default());
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
@@ -568,6 +573,7 @@ impl App {
                     && k.code == KeyCode::Char('/')
                     && k.modifiers.contains(KeyModifiers::CONTROL)
                 {
+                    *highlighted = None;
                     let mut t = Box::new(TextArea::default());
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
@@ -593,6 +599,7 @@ impl App {
                     && (k.code == KeyCode::Char('%') || k.code == KeyCode::Char('5'))
                     && k.modifiers.contains(KeyModifiers::CONTROL)
                 {
+                    *highlighted = None;
                     let mut t = Box::new(TextArea::default());
                     t.set_cursor_line_style(Style::default());
                     t.set_cursor_style(Style::default().reversed().slow_blink());
@@ -623,17 +630,21 @@ impl App {
                 {
                     match *focus {
                         FocusPoints::Conversations => {
-                            *active_conv = *selected_conv;
-                            if let Some(id) = active_conv {
-                                local_db::mark_as_read(id, &self.db).await?;
-                                if let Some(conv) =
-                                    self.conversations.iter_mut().find(|c| c.0.id == *id)
-                                {
-                                    conv.1 = 0;
+                            if active_conv != selected_conv {
+                                *active_conv = *selected_conv;
+                                if let Some(id) = active_conv {
+                                    local_db::mark_as_read(id, &self.db).await?;
+                                    if let Some(conv) =
+                                        self.conversations.iter_mut().find(|c| c.0.id == *id)
+                                    {
+                                        conv.1 = 0;
+                                    }
                                 }
+                                *highlighted = None;
                             }
                         }
                         FocusPoints::Draft => {
+                            *highlighted = None;
                             if k.modifiers.contains(KeyModifiers::CONTROL)
                                 && let Some(conversation_id) = *active_conv
                                 && let message = draft.lines().join("\n")
@@ -696,7 +707,7 @@ impl App {
                                 }
                                 MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
                                     *focus = FocusPoints::Conversations;
-                                    *selected_conv = self
+                                    let selection = self
                                         .conversations
                                         .get(
                                             ((e.row
@@ -707,17 +718,11 @@ impl App {
                                                 as usize,
                                         )
                                         .map(|x| x.0.id);
-                                    *active_conv = self
-                                        .conversations
-                                        .get(
-                                            ((e.row
-                                                .saturating_sub(conv_area.top())
-                                                .saturating_sub(1)
-                                                .saturating_add(scroll.get_position() as u16))
-                                                / 3)
-                                                as usize,
-                                        )
-                                        .map(|x| x.0.id);
+                                    if selection != *active_conv {
+                                        *highlighted = None;
+                                        *selected_conv = selection;
+                                        *active_conv = selection;
+                                    }
                                 }
                                 _ => {}
                             }
@@ -1088,6 +1093,7 @@ impl App {
         logged_in_id: Uuid,
         scroll: &mut ScrollbarState,
         last_message_len: &mut Option<usize>,
+        highlight: Option<Uuid>,
     ) {
         let block = Block::default()
             .borders(Borders::LEFT | Borders::TOP | Borders::BOTTOM)
@@ -1142,7 +1148,7 @@ impl App {
                             })
                             .unwrap_or("Unknown");
                         // maybe add individual customisable colours later? could be cool ig
-                        let (align, style) = if mes.sender_id == logged_in_id {
+                        let (align, mut style) = if mes.sender_id == logged_in_id {
                             (
                                 HorizontalAlignment::Right,
                                 Style::default().fg(Color::LightYellow),
@@ -1150,14 +1156,19 @@ impl App {
                         } else {
                             (HorizontalAlignment::Left, Style::default())
                         };
+
+                        if Some(mes.id) == highlight {
+                            style = style.reversed();
+                        }
+
                         let mut lines: Vec<Line> = mes
                             .content
                             .lines()
                             .map(|l| {
                                 Line::from(if mes.sender_id == logged_in_id {
-                                    format!("{} │", l)
+                                    format!("  {} │", l)
                                 } else {
-                                    format!("│ {}", l)
+                                    format!("│ {}  ", l)
                                 })
                                 .alignment(align)
                                 .style(style)
@@ -1214,6 +1225,7 @@ impl App {
                 conv_area,
                 last_msgs_len,
                 draft_area,
+                highlighted,
             } => {
                 let cols = Layout::horizontal(vec![
                     Constraint::Percentage(18),
@@ -1267,6 +1279,7 @@ impl App {
                     self.user.as_ref().map(|f| f.id).unwrap_or(Uuid::nil()),
                     message_scroll,
                     last_msgs_len,
+                    *highlighted,
                 );
                 *msg_area = Some(rows[0]);
                 Self::draw_input(frame, rows[1], *focus == FocusPoints::Draft, draft);
