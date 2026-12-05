@@ -6,7 +6,7 @@ use ratatui::{
     style::{Color, Style},
     widgets::{Block, Borders, Clear, Paragraph},
 };
-use relay_common::User;
+use relay_common::{Conversation, User};
 
 use crate::App;
 
@@ -33,7 +33,12 @@ impl Popup for InfoPopup {
         Ok(false)
     }
 
-    fn draw(&mut self, frame: &mut Frame, _contacts: &[User]) {
+    fn draw(
+        &mut self,
+        frame: &mut Frame,
+        _contacts: &[User],
+        _conversations: &[(Conversation, usize)],
+    ) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);

@@ -262,6 +262,54 @@ pub async fn mark_as_read(conv_id: &Uuid, pool: &SqlitePool) -> anyhow::Result<(
     Ok(())
 }
 
+pub async fn get_latest_user_messages(
+    user_id: &Uuid,
+    pool: &SqlitePool,
+) -> anyhow::Result<Vec<Message>> {
+    Ok(sqlx::query!(
+        r#"
+        SELECT
+            m.id,
+            m.sender_id,
+            m.conversation_id,
+            m.content,
+            m.created_at,
+            m.edited_at,
+            m.deleted_at
+        FROM messages m
+        WHERE m.sender_id = $1
+        ORDER BY m.created_at DESC, m.id DESC
+        LIMIT 5
+        "#,
+        &user_id.to_string()
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .filter_map(|y| {
+        Some(Message {
+            id: Uuid::from_str(&y.id).ok()?,
+            sender_id: Uuid::from_str(&y.sender_id).ok()?,
+            conversation_id: Uuid::from_str(&y.conversation_id).ok()?,
+            content: y.content,
+            created_at: DateTime::parse_from_rfc3339(&y.created_at)
+                .ok()?
+                .with_timezone(&Utc),
+            edited_at: y.edited_at.and_then(|x| {
+                DateTime::parse_from_rfc3339(&x)
+                    .ok()
+                    .map(|x| x.with_timezone(&Utc))
+            }),
+            deleted_at: y.deleted_at.and_then(|x| {
+                DateTime::parse_from_rfc3339(&x)
+                    .ok()
+                    .map(|x| x.with_timezone(&Utc))
+            }),
+        })
+    })
+    .collect())
+}
+
 pub async fn get_user_conversations(
     user_id: &Uuid,
     pool: &SqlitePool,

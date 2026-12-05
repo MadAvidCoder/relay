@@ -1141,12 +1141,12 @@ impl App {
                             .map(|user_id| {
                                 let display = user_id.display_name.trim();
                                 if display.is_empty() {
-                                    user_id.username.as_str()
+                                    format!("@{}", user_id.username)
                                 } else {
-                                    display
+                                    display.to_string()
                                 }
                             })
-                            .unwrap_or("Unknown");
+                            .unwrap_or("Unknown".to_string());
                         // maybe add individual customisable colours later? could be cool ig
                         let (align, mut style) = if mes.sender_id == logged_in_id {
                             (
@@ -1383,7 +1383,7 @@ impl App {
             }
         }
         if let Some(pop) = &mut self.popup {
-            pop.draw(frame, &self.contacts);
+            pop.draw(frame, &self.contacts, &self.conversations);
         }
     }
 }

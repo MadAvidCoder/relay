@@ -11,7 +11,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
-use relay_common::User;
+use relay_common::{Conversation, User};
 use uuid::Uuid;
 
 use crate::{App, local_db, popup::Popup};
@@ -36,7 +36,12 @@ pub struct NewContactPopup {
 #[async_trait(?Send)]
 
 impl Popup for NewContactPopup {
-    fn draw(&mut self, frame: &mut Frame, _contacts: &[User]) {
+    fn draw(
+        &mut self,
+        frame: &mut Frame,
+        _contacts: &[User],
+        _conversations: &[(Conversation, usize)],
+    ) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);

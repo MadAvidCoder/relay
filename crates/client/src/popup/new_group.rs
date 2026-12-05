@@ -12,7 +12,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
-use relay_common::{ClientProtocol, ConversationType, User};
+use relay_common::{ClientProtocol, Conversation, ConversationType, User};
 use uuid::Uuid;
 
 #[derive(Debug, PartialEq)]
@@ -143,7 +143,12 @@ impl Popup for NewGroupPopup {
         Ok(false)
     }
 
-    fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
+    fn draw(
+        &mut self,
+        frame: &mut Frame,
+        contacts: &[User],
+        _conversations: &[(Conversation, usize)],
+    ) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);

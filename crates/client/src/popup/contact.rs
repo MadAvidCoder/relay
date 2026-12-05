@@ -4,7 +4,6 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
     style::{Color, Style, Stylize},
-    symbols,
     text::Line,
     widgets::{Block, Borders, Clear, Paragraph},
 };
@@ -72,7 +71,12 @@ impl Popup for ContactPopup {
         Ok(false)
     }
 
-    fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
+    fn draw(
+        &mut self,
+        frame: &mut Frame,
+        contacts: &[User],
+        conversations: &[(Conversation, usize)],
+    ) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);
@@ -143,12 +147,31 @@ impl Popup for ContactPopup {
             )
         }
 
+        let latest_msg = if let Some(latest) = &self.latest_msg {
+            let mut y = vec![Line::from("Latest Message".underlined().italic().bold())];
+            for line in latest.content.lines() {
+                y.push(Line::from(format!("│ {} ", line)));
+            }
+            y.push(Line::from(
+                format!(
+                    " in {}",
+                    conversations
+                        .iter()
+                        .find(|c| c.0.id == latest.conversation_id)
+                        .map(|c| c.0.render_name(self.selfid, contacts))
+                        .unwrap_or(String::from("Unknown"))
+                )
+                .italic()
+                .dim(),
+            ));
+            y
+        } else {
+            vec![Line::from("No Messages Sent".underlined().italic().bold())]
+        };
+
         frame.render_widget(Block::default().borders(Borders::TOP), chunks[1]);
 
-        frame.render_widget(
-            Paragraph::new("Latest Message".underlined().italic().bold()),
-            main_chunks[0],
-        );
+        frame.render_widget(Paragraph::new(latest_msg), main_chunks[0]);
         frame.render_widget(Paragraph::new(groups), main_chunks[1]);
         frame.render_widget(
             Paragraph::new("Enter: Message | Y: Edit | Esc: Close")

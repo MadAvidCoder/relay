@@ -96,7 +96,14 @@ impl SearchResult {
                     contact: c.clone(),
                     selfid: app.user.as_ref().map(|x| x.id).unwrap_or(Uuid::nil()),
                     groups: local_db::get_user_conversations(&c.id, &app.db).await?,
-                    latest_msg: None,
+                    latest_msg: {
+                        let mut msgs = local_db::get_latest_user_messages(&c.id, &app.db).await?;
+                        if msgs.is_empty() {
+                            None
+                        } else {
+                            Some(msgs.swap_remove(0))
+                        }
+                    },
                 }));
                 Ok(true)
             }
@@ -141,7 +148,6 @@ impl SearchResult {
                 }
                 Ok(true)
             }
-            _ => Err(anyhow!("TBA")),
         }
     }
 }
@@ -301,7 +307,12 @@ pub struct PalettePopup {
 
 #[async_trait(?Send)]
 impl Popup for PalettePopup {
-    fn draw(&mut self, frame: &mut Frame, contacts: &[User]) {
+    fn draw(
+        &mut self,
+        frame: &mut Frame,
+        contacts: &[User],
+        _conversations: &[(Conversation, usize)],
+    ) {
         let area = frame
             .area()
             .centered(super::POPUP_SIZE.0, super::POPUP_SIZE.1);
