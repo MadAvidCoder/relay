@@ -75,6 +75,45 @@ impl SearchResult {
                 }));
                 Ok(true)
             }
+            Self::Message(m) => {
+                app.popup = None;
+                if let Screens::Main {
+                    active_conv,
+                    selected_conv,
+                    message_scroll,
+                    msg_area,
+                    ..
+                } = &mut app.screen
+                {
+                    *active_conv = Some(m.conversation_id);
+                    *selected_conv = Some(m.conversation_id);
+                    *message_scroll = message_scroll.position({
+                        let blank = Vec::new();
+                        let msgs = app.messages.get(&m.conversation_id).unwrap_or(&blank);
+                        let index = msgs
+                            .iter()
+                            .position(|x| x.id == m.id)
+                            .unwrap_or(msgs.len().saturating_sub(1));
+
+                        msgs.iter()
+                            .take(index)
+                            .map(|m| m.content.lines().count() + 2)
+                            .sum::<usize>()
+                            .min(
+                                msgs.iter()
+                                    .map(|m| m.content.lines().count() + 2)
+                                    .sum::<usize>()
+                                    .saturating_sub(
+                                        msg_area
+                                            .map(|x| x.height as usize)
+                                            .unwrap_or(0)
+                                            .saturating_sub(2),
+                                    ),
+                            )
+                    });
+                }
+                Ok(true)
+            }
             _ => Err(anyhow!("TBA")),
         }
     }
