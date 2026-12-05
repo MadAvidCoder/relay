@@ -416,12 +416,23 @@ impl App {
         let query = query.trim();
 
         if query.is_empty() {
-            return self.contacts.iter().map(|u| u.id).collect();
+            return self
+                .contacts
+                .iter()
+                .filter_map(|a| {
+                    if Some(a.id) == self.user.as_ref().map(|f| f.id) {
+                        None
+                    } else {
+                        Some(a.id)
+                    }
+                })
+                .collect();
         }
 
         let mut scored: Vec<_> = self
             .contacts
             .iter()
+            .filter(|x| Some(x.id) != self.user.as_ref().map(|f| f.id))
             .map(|u| {
                 let display_score =
                     strsim::jaro_winkler(&u.display_name.to_string().to_lowercase(), query);
