@@ -348,11 +348,23 @@ impl Popup for PalettePopup {
             let sel_pos: usize = self.results.iter().take(*sel).map(|s| s.len()).sum();
             if sel_pos < self.scroll.get_position() {
                 self.scroll = self.scroll.position(sel_pos);
-            } else if sel_pos + self.results[*sel].len().min(res_chunks[2].height as usize) // TODO : handle no vlaues
+            } else if sel_pos
+                + self
+                    .results
+                    .get(*sel)
+                    .map(|a| a.len())
+                    .unwrap_or(0)
+                    .min(res_chunks[2].height as usize)
                 >= self.scroll.get_position() + (res_chunks[2].height as usize)
             {
                 self.scroll = self.scroll.position(
-                    (sel_pos + self.results[*sel].len().min(res_chunks[2].height as usize))
+                    (sel_pos
+                        + self
+                            .results
+                            .get(*sel)
+                            .map(|a| a.len())
+                            .unwrap_or(0)
+                            .min(res_chunks[2].height as usize))
                         - (res_chunks[2].height as usize),
                 );
             }
