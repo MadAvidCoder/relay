@@ -100,10 +100,10 @@ impl Conversation {
                 };
                 sender_id
                     .and_then(|s| {
-                        contacts
-                            .iter()
-                            .find(|f| f.id == s)
-                            .map(|x| x.display_name.clone())
+                        contacts.iter().find(|f| f.id == s).and_then(|x| {
+                            let y = x.display_name.clone();
+                            if y.is_empty() { None } else { Some(y) }
+                        })
                     })
                     .unwrap_or(format!(
                         "@{}",
