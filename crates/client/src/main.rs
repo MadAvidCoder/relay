@@ -1119,7 +1119,8 @@ impl App {
 
         *scroll = scroll
             .content_length(content_len)
-            .viewport_content_length(chunks[0].height as usize);
+            .viewport_content_length(chunks[0].height as usize)
+            .position(scroll.get_position().min(content_len));
 
         if Some(content_len) != *last_message_len
             && (Some(scroll.get_position() + 1) == *last_message_len || last_message_len.is_none())
