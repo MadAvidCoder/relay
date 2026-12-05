@@ -149,8 +149,19 @@ impl Popup for ContactPopup {
 
         let latest_msg = if let Some(latest) = &self.latest_msg {
             let mut y = vec![Line::from("Latest Message".underlined().italic().bold())];
-            for line in latest.content.lines() {
-                y.push(Line::from(format!("│ {} ", line)));
+            if latest.content.lines().count() > main_chunks[0].height.saturating_sub(2).into() {
+                for line in latest
+                    .content
+                    .lines()
+                    .take(main_chunks[0].height.saturating_sub(3) as usize)
+                {
+                    y.push(Line::from(format!("│ {} ", line)));
+                }
+                y.push(Line::from(vec!["│ ".into(), "...".italic()])); // TODO: maybe top and tail instead?
+            } else {
+                for line in latest.content.lines() {
+                    y.push(Line::from(format!("│ {} ", line)));
+                }
             }
             y.push(Line::from(
                 format!(

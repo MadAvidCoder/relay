@@ -54,6 +54,7 @@ impl SearchResult {
                 v
             } // TODO: nicer formatting. perhaps highlight identified bit or smth, and truncate better
             SearchResult::Contact(user) => vec![
+                // TODO: truncate to max like 3 lines around the interesting bit
                 Line::from(vec![
                     Span::from(user.display_name.as_str()),
                     if user.display_name.is_empty() {
