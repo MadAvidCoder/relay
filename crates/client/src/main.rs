@@ -244,6 +244,15 @@ impl App {
                         Vec::new()
                     },
                 );
+                if let Screens::Main {
+                    active_conv,
+                    selected_conv,
+                    ..
+                } = &mut self.screen
+                {
+                    *active_conv = Some(conversation.id);
+                    *selected_conv = Some(conversation.id);
+                }
                 self.conversations.insert(0, (conversation, 0));
             }
             ServerProtocol::NewMessage {
