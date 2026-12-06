@@ -217,6 +217,7 @@ pub struct MessageCursor {
 pub enum ClientProtocol {
     Auth {
         username: String,
+        password: String,
     },
     SendMessage {
         message: String,

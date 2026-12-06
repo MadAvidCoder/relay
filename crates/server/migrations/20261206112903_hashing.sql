@@ -1,0 +1,2 @@
+ALTER TABLE users
+ADD hash TEXT NOT NULL;

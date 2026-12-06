@@ -490,10 +490,11 @@ impl App {
                 if let Event::Key(key) = event
                     && key.is_press()
                     && match key.code {
-                        KeyCode::Enter => {
+                        KeyCode::Enter if !username.is_empty() && !password.is_empty() => {
                             self.tx
                                 .send(ClientProtocol::Auth {
                                     username: username.lines().join(""),
+                                    password: password.lines().join(""),
                                 })
                                 .await?;
                             change_screen = Some(Screens::Loading);

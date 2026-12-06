@@ -8,6 +8,7 @@ use relay_common::{
 use sqlx::postgres::PgPool;
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use uuid::Uuid;
 
 use axum::{
     Router,
@@ -52,7 +53,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                             match ClientProtocol::from_json(&text) {
                                 Ok(client_msg) => {
                                     match client_msg {
-                                        ClientProtocol::Auth { username } => {
+                                        ClientProtocol::Auth { username, password } => {
                                             if let Some(user_id) = user_id {
                                                 eprintln!("User is already authenticated. Ignoring auth request.");
                                                 socket.send(Message::Text(ServerProtocol::AuthFailure { user_id, reason: AuthError::AlreadyAuthenticated, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
@@ -60,7 +61,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                                 });
                                                 continue;
                                             }
-                                            let user = if let Some(user) = match db::users::get_user_by_username(&state.db, username.clone()).await {
+                                            let (auth, user) = match db::users::auth_user(&state.db, username.clone(), &password).await {
                                                 Ok(u) => u,
                                                 Err(e) => {
                                                     eprintln!("Error querying user from database: {:?}", e);
@@ -69,42 +70,50 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                                     });
                                                     continue;
                                                 }
-                                            } {
-                                                user
-                                            } else {
-                                                match db::users::create_user(&state.db, username.clone(), username.clone()).await {
-                                                    Ok(user) => user,
+                                            };
+                                            if auth {
+                                                let u = if let Some(user_s) = user {
+                                                    user_s
+                                                } else {
+                                                    match db::users::create_user(&state.db, username.clone(), username.clone(), &password).await {
+                                                        Ok(user_so) => user_so,
+                                                        Err(e) => {
+                                                            eprintln!("Error creating user in database: {:?}", e);
+                                                            socket.send(Message::Text(ServerProtocol::AuthFailure { user_id: uuid::Uuid::nil(), reason: AuthError::UnknownError, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                                eprintln!("Error sending auth failure message to client: {:?}", e);
+                                                            });
+                                                            continue;
+                                                        }
+                                                    }
+                                                };
+
+                                                let connection = Connection::new(u.id);
+                                                conn_id = Some(connection.id);
+                                                let active_connection = connection_manager::ActiveConnection {
+                                                    connection: connection.clone(),
+                                                    sender: conns_tx.clone(),
+                                                };
+                                                let mut conns_perms = state.conns.write().await;
+                                                let res = conns_perms.register(u.id, active_connection);
+                                                drop(conns_perms);
+                                                match res {
+                                                    Ok(_) => {
+                                                        user_id = Some(u.id);
+                                                        socket.send(Message::Text(ServerProtocol::AuthSuccess { user: u, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                            eprintln!("Error sending auth success message to client: {:?}", e);
+                                                        });
+                                                    }
                                                     Err(e) => {
-                                                        eprintln!("Error creating user in database: {:?}", e);
-                                                        socket.send(Message::Text(ServerProtocol::AuthFailure { user_id: uuid::Uuid::nil(), reason: AuthError::UnknownError, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                        eprintln!("Error registering connection: {:?}", e);
+                                                        socket.send(Message::Text(ServerProtocol::AuthFailure { user_id: u.id, reason: AuthError::AlreadyConnected, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
                                                             eprintln!("Error sending auth failure message to client: {:?}", e);
                                                         });
-                                                        continue;
                                                     }
                                                 }
-                                            };
-                                            let connection = Connection::new(user.id);
-                                            conn_id = Some(connection.id);
-                                            let active_connection = connection_manager::ActiveConnection {
-                                                connection: connection.clone(),
-                                                sender: conns_tx.clone(),
-                                            };
-                                            let mut conns_perms = state.conns.write().await;
-                                            let res = conns_perms.register(user.id, active_connection);
-                                            drop(conns_perms);
-                                            match res {
-                                                Ok(_) => {
-                                                    user_id = Some(user.id);
-                                                    socket.send(Message::Text(ServerProtocol::AuthSuccess { user, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
-                                                        eprintln!("Error sending auth success message to client: {:?}", e);
-                                                    });
-                                                }
-                                                Err(e) => {
-                                                    eprintln!("Error registering connection: {:?}", e);
-                                                    socket.send(Message::Text(ServerProtocol::AuthFailure { user_id: user.id, reason: AuthError::AlreadyConnected, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
-                                                        eprintln!("Error sending auth failure message to client: {:?}", e);
-                                                    });
-                                                }
+                                            } else {
+                                                socket.send(Message::Text(ServerProtocol::AuthFailure { user_id: Uuid::nil(), reason: AuthError::InvalidCredentials, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                    eprintln!("Error sending auth failure message to client: {:?}", e);
+                                                });
                                             }
                                         }
                                         ClientProtocol::CreateConversation { users, name, mode } => {
