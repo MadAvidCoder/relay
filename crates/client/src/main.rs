@@ -500,6 +500,7 @@ impl App {
                             change_screen = Some(Screens::Loading);
                             true
                         }
+                        KeyCode::Enter => true,
                         KeyCode::Tab | KeyCode::BackTab => {
                             *active = match active {
                                 LoginFields::Password => LoginFields::Username,
