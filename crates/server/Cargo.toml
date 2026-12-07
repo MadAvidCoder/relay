@@ -11,8 +11,16 @@ axum = { version = "0.8.9", features = ["ws"] }
 chrono = "0.4.45"
 dotenvy = "0.15.7"
 migrate = "0.5.1"
-postgres = "0.19.14"
+postgres = "0.19.15"
 relay-common.workspace = true
-sqlx = { version = "0.9.0", features = ["chrono", "migrate", "postgres", "runtime-tokio", "sqlx-toml", "time", "uuid"] }
+sqlx = { version = "0.9.1", features = [
+    "chrono",
+    "migrate",
+    "postgres",
+    "runtime-tokio",
+    "sqlx-toml",
+    "time",
+    "uuid",
+] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync"] }
-uuid = "1.29.0"
+uuid = "1.29.3"

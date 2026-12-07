@@ -15,7 +15,7 @@ owo-colors = "4.4.2"
 ratatui = "0.30.2"
 ratatui-textarea = "0.9.5"
 relay-common.workspace = true
-rustls = { version = "0.23.48", features = ["ring"] }
+rustls = { version = "0.23.48", features = ["aws_lc_rs"] }
 sqlx = { version = "0.9.1", features = [
     "chrono",
     "migrate",
@@ -31,7 +31,10 @@ tokio = { version = "1.54.1", features = [
     "sync",
     "time",
 ] }
-tokio-tungstenite = { version = "0.30.0", features = ["rustls", "rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.30.0", features = [
+    "rustls",
+    "rustls-tls-webpki-roots",
+] }
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"
 uuid = "1.29.3"
