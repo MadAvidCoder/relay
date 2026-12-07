@@ -25,6 +25,10 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
     let (conns_tx, mut conns_rx) = tokio::sync::mpsc::channel::<ServerProtocol>(16);
     let mut user_id: Option<uuid::Uuid> = None;
     let mut conn_id: Option<uuid::Uuid> = None;
+
+    let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(30));
+    let mut last_pong = tokio::time::Instant::now();
+
     loop {
         tokio::select! {
             msg = conns_rx.recv() => {
@@ -303,16 +307,30 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                 }
                             }
                         }
+                        Message::Pong(_) => {
+                            last_pong = tokio::time::Instant::now();
+                        }
                         Message::Close(frame) => {
                             println!("Client disconnected: {:?}", frame);
                             break;
                         }
                         _ => {}
-                    },
+                    }
                     _ => {
                         println!("Client disconnected or error occurred.");
                         break;
                     }
+                }
+            }
+            _ = heartbeat.tick() => {
+                if last_pong.elapsed() > std::time::Duration::from_secs(60) {
+                    eprintln!("Connection to client {:?} timed out.", user_id);
+                    break;
+                }
+
+                if socket.send(Message::Ping(vec![].into())).await.is_err() {
+                    eprintln!("Failed to send heartbeat.");
+                    break;
                 }
             }
         }

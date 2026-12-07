@@ -177,10 +177,10 @@ impl App {
         Ok(())
     }
 
-    pub fn get_db<'a>(&'a self) -> Result<&'a SqlitePool> {
+    pub fn get_db(&self) -> Result<&SqlitePool> {
         self.db
             .as_ref()
-            .ok_or(Err(anyhow!("database not connected"))?)
+            .ok_or_else(|| anyhow!("database not connected"))
     }
 
     async fn handle_server_message(&mut self, msg: Box<ServerProtocol>) -> Result<()> {
@@ -1423,6 +1423,7 @@ async fn main() -> Result<()> {
 
     let (outbound_tx, mut outbound_rx) = mpsc::channel::<ClientProtocol>(100);
     let (inbound_tx, inbound_rx) = mpsc::channel::<InboundMessage>(100);
+    let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
 
     let mut app = App::new(inbound_rx, outbound_tx).await?;
 
@@ -1461,11 +1462,29 @@ async fn main() -> Result<()> {
                         }
                     }
                 },
+                _ = &mut shutdown_rx => {
+                    break;
+                }
                 else => {
                     break;
                 }
             )
         }
+        tx.send(tungstenite::Message::Close(None)).await?;
+
+        while let Some(msg) = rx.next().await {
+            match msg {
+                Ok(tungstenite::Message::Close(_)) => {
+                    break;
+                }
+                Err(e) => {
+                    eprintln!("WebSocket closed with error: {e}");
+                    break;
+                }
+                _ => {}
+            }
+        }
+
         inbound_tx
             .send(InboundMessage::Connection(ConnectionStatus::Disconnected))
             .await?;
@@ -1475,9 +1494,11 @@ async fn main() -> Result<()> {
 
     let res = app.run().await;
 
+    let _ = shutdown_tx.send(());
+    let _ = websocket_task.await;
+
     crossterm::execute!(std::io::stdout(), crossterm::event::DisableMouseCapture)?;
     ratatui::restore();
-    websocket_task.abort();
 
     res
 }
