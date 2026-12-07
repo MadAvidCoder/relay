@@ -10,12 +10,12 @@ use sqlx::{
 };
 use uuid::Uuid;
 
-pub async fn init() -> anyhow::Result<SqlitePool> {
+pub async fn init(username: &str) -> anyhow::Result<SqlitePool> {
     let conf =
         ProjectDirs::from("", "", "relay-client").ok_or(anyhow!("Failed to get config dirs"))?;
     std::fs::create_dir_all(conf.data_dir())?;
     let options = SqliteConnectOptions::new()
-        .filename(conf.data_dir().join("messages.db"))
+        .filename(conf.data_dir().join(format!("{}_messages.db", username)))
         .create_if_missing(true)
         .foreign_keys(true);
     let pool = SqlitePoolOptions::new()

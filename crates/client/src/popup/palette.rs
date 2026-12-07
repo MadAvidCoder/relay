@@ -96,9 +96,10 @@ impl SearchResult {
                 app.popup = Some(Box::new(ContactPopup {
                     contact: c.clone(),
                     selfid: app.user.as_ref().map(|x| x.id).unwrap_or(Uuid::nil()),
-                    groups: local_db::get_user_conversations(&c.id, &app.db).await?,
+                    groups: local_db::get_user_conversations(&c.id, app.get_db()?).await?,
                     latest_msg: {
-                        let mut msgs = local_db::get_latest_user_messages(&c.id, &app.db).await?;
+                        let mut msgs =
+                            local_db::get_latest_user_messages(&c.id, app.get_db()?).await?;
                         if msgs.is_empty() {
                             None
                         } else {

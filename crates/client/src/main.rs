@@ -1,7 +1,7 @@
 mod local_db;
 
 mod popup;
-use anyhow::{Error, Result};
+use anyhow::{Error, Result, anyhow};
 use crossterm::event::{Event, EventStream, KeyCode, KeyModifiers, MouseEventKind};
 use futures_util::{SinkExt, StreamExt, future::try_join_all};
 use popup::Popup;
@@ -103,7 +103,7 @@ struct App {
     connection_status: ConnectionStatus,
     messages: HashMap<Uuid, Vec<Message>>,
     contacts: Vec<User>,
-    db: SqlitePool,
+    db: Option<SqlitePool>,
     tx: mpsc::Sender<ClientProtocol>,
     rx: mpsc::Receiver<InboundMessage>,
     screen: Screens,
@@ -113,7 +113,6 @@ impl App {
     async fn new(
         rx: mpsc::Receiver<InboundMessage>,
         tx: mpsc::Sender<ClientProtocol>,
-        db: SqlitePool,
     ) -> Result<Self> {
         let mut username = Box::new(TextArea::default());
         username.set_cursor_line_style(Style::default());
@@ -135,8 +134,8 @@ impl App {
                 password,
                 active: LoginFields::Username,
             },
-            contacts: local_db::get_contacts(&db).await?,
-            db,
+            contacts: Vec::new(),
+            db: None,
         })
     }
 
@@ -178,10 +177,18 @@ impl App {
         Ok(())
     }
 
+    pub fn get_db<'a>(&'a self) -> Result<&'a SqlitePool> {
+        self.db
+            .as_ref()
+            .ok_or(Err(anyhow!("database not connected"))?)
+    }
+
     async fn handle_server_message(&mut self, msg: Box<ServerProtocol>) -> Result<()> {
         match *msg {
             ServerProtocol::AuthSuccess { user, timestamp: _ } => {
-                local_db::save_contact(user.clone(), &self.db).await?;
+                self.db = Some(local_db::init(&user.username).await?);
+                self.contacts = local_db::get_contacts(self.get_db()?).await?;
+                local_db::save_contact(user.clone(), self.get_db()?).await?;
                 let mut t = Box::new(TextArea::default());
                 t.set_cursor_line_style(Style::default());
                 t.set_cursor_style(Style::default());
@@ -235,7 +242,7 @@ impl App {
                 conversation,
                 timestamp: _,
             } => {
-                local_db::save_conversation(&conversation, &self.db).await?;
+                local_db::save_conversation(&conversation, self.get_db()?).await?;
                 self.messages.insert(
                     conversation.id,
                     if let Some(msg) = &conversation.latest_message {
@@ -271,11 +278,11 @@ impl App {
                     edited_at: None,
                     deleted_at: None,
                 };
+                local_db::save_message(&msg, self.get_db()?).await?;
                 let history = self.messages.entry(conversation_id).or_default();
                 if history.iter().any(|e| e.id == msg.id) {
                     return Ok(());
                 }
-                local_db::save_message(&msg, &self.db).await?;
 
                 history.push(msg.clone());
                 history.sort_by_key(|msg| (msg.created_at, msg.id));
@@ -290,10 +297,6 @@ impl App {
                     false
                 };
 
-                if active {
-                    local_db::mark_as_read(&conversation_id, &self.db).await?;
-                }
-
                 if let Some(ind) = self
                     .conversations
                     .iter()
@@ -306,6 +309,10 @@ impl App {
                     };
 
                     self.conversations.insert(0, conversation);
+                }
+
+                if active {
+                    local_db::mark_as_read(&conversation_id, self.get_db()?).await?;
                 }
             }
             ServerProtocol::Error { code, timestamp: _ } => {
@@ -332,15 +339,16 @@ impl App {
                 conversations,
                 timestamp: _,
             } => {
-                local_db::save_conversations(&conversations, &self.db).await?;
-                self.contacts = local_db::get_contacts(&self.db).await?;
+                local_db::save_conversations(&conversations, self.get_db()?).await?;
+                self.contacts = local_db::get_contacts(self.get_db()?).await?;
                 if let Screens::Main { scroll, .. } = &mut self.screen {
                     *scroll = scroll.content_length(conversations.len());
                 }
                 let user_id = self.user.as_ref().map(|i| i.id).unwrap_or(Uuid::nil());
                 self.conversations = try_join_all(conversations.into_iter().map(|f| async {
                     let mut g = f;
-                    let unread_count = local_db::get_unread(&g.id, &user_id, &self.db).await?;
+                    let unread_count =
+                        local_db::get_unread(&g.id, &user_id, self.get_db()?).await?;
                     g.users.iter_mut().for_each(|x| {
                         x.display_name = self
                             .contacts
@@ -356,8 +364,7 @@ impl App {
                 }))
                 .await?;
                 for conv in &self.conversations {
-                    let history = self.messages.entry(conv.0.id).or_default();
-                    *history = local_db::get_messages(&conv.0.id, &self.db).await?;
+                    let history = local_db::get_messages(&conv.0.id, self.get_db()?).await?;
 
                     self.tx
                         .send(ClientProtocol::GetMessages {
@@ -372,6 +379,8 @@ impl App {
                                 }),
                         })
                         .await?;
+
+                    *self.messages.entry(conv.0.id).or_default() = history;
                 }
                 self.conversations.sort_by_key(|f| {
                     std::cmp::Reverse(f.0.latest_message.as_ref().map(|f| f.created_at))
@@ -392,7 +401,7 @@ impl App {
                 messages,
                 timestamp: _,
             } => {
-                local_db::save_messages(&messages, &self.db).await?;
+                local_db::save_messages(&messages, self.get_db()?).await?;
                 let history = self.messages.entry(conversation_id).or_default();
                 for msg in messages {
                     if !history.iter().any(|e| e.id == msg.id) {
@@ -400,10 +409,11 @@ impl App {
                     }
                 }
                 history.sort_by_key(|msg| (msg.created_at, msg.id));
-                if let Some(c) = self
-                    .conversations
-                    .iter_mut()
-                    .find(|c| c.0.id == conversation_id)
+                if let Some(db) = &self.db
+                    && let Some(c) = self
+                        .conversations
+                        .iter_mut()
+                        .find(|c| c.0.id == conversation_id)
                     && let Some(latest_msg) = history.last()
                 {
                     c.0.latest_message = Some(latest_msg.clone());
@@ -412,7 +422,7 @@ impl App {
                     } else {
                         Uuid::nil()
                     };
-                    c.1 = local_db::get_unread(&c.0.id, &user_id, &self.db).await?;
+                    c.1 = local_db::get_unread(&c.0.id, &user_id, db).await?;
                 }
                 self.conversations.sort_by_key(|f| {
                     std::cmp::Reverse(f.0.latest_message.as_ref().map(|f| f.created_at))
@@ -481,6 +491,7 @@ impl App {
         }
 
         let mut change_screen = None;
+
         match &mut self.screen {
             Screens::Login {
                 username,
@@ -643,15 +654,19 @@ impl App {
                         FocusPoints::Conversations => {
                             if active_conv != selected_conv {
                                 *active_conv = *selected_conv;
-                                if let Some(id) = active_conv {
-                                    local_db::mark_as_read(id, &self.db).await?;
+                                *highlighted = None;
+                                if let Some(id) = &*active_conv {
                                     if let Some(conv) =
                                         self.conversations.iter_mut().find(|c| c.0.id == *id)
                                     {
                                         conv.1 = 0;
                                     }
+                                    local_db::mark_as_read(
+                                        id,
+                                        self.db.as_ref().ok_or(anyhow!("error with db"))?,
+                                    )
+                                    .await?;
                                 }
-                                *highlighted = None;
                             }
                         }
                         FocusPoints::Draft => {
@@ -1406,11 +1421,10 @@ async fn main() -> Result<()> {
         .install_default()
         .expect("Failed to install crypto aws");
 
-    let db = local_db::init().await?;
     let (outbound_tx, mut outbound_rx) = mpsc::channel::<ClientProtocol>(100);
     let (inbound_tx, inbound_rx) = mpsc::channel::<InboundMessage>(100);
 
-    let mut app = App::new(inbound_rx, outbound_tx, db).await?;
+    let mut app = App::new(inbound_rx, outbound_tx).await?;
 
     let websocket_task: tokio::task::JoinHandle<Result<(), Error>> = tokio::spawn(async move {
         inbound_tx

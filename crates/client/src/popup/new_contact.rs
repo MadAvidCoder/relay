@@ -251,9 +251,9 @@ impl Popup for NewContactPopup {
                                 .ok_or(anyhow!("User does not exist"))?,
                             display_name,
                         };
-                        local_db::save_contact(user.clone(), &app.db).await?;
+                        local_db::save_contact(user.clone(), app.get_db()?).await?;
                         app.contacts.pop_if(|x| x.id == user.id);
-                        app.contacts = local_db::get_contacts(&app.db).await?;
+                        app.contacts = local_db::get_contacts(app.get_db()?).await?;
                         app.popup = None;
                         return Ok(true);
                     }
