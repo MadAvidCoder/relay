@@ -317,6 +317,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
             }
         }
     }
+
     if let (Some(uid), Some(conn_id)) = (user_id, conn_id) {
         let mut state_write_perms = state.conns.write().await;
         state_write_perms.remove(uid, conn_id).unwrap_or_else(|e| {
@@ -357,8 +358,8 @@ async fn main() {
             conns: Arc::new(RwLock::new(ConnectionManager::new())),
             db: pool,
         });
-    let listener = TcpListener::bind("127.0.0.1:3000").await.unwrap();
-    println!("Listening on 127.0.0.1:3000");
+    let listener = TcpListener::bind("0.0.0.0:3000").await.unwrap();
+    println!("Listening on port 3000");
 
     axum::serve(listener, app).await.unwrap();
 }

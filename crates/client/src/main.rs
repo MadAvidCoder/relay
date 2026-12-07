@@ -1402,6 +1402,10 @@ impl App {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("Failed to install crypto ring");
+
     let db = local_db::init().await?;
     let (outbound_tx, mut outbound_rx) = mpsc::channel::<ClientProtocol>(100);
     let (inbound_tx, inbound_rx) = mpsc::channel::<InboundMessage>(100);
@@ -1412,7 +1416,9 @@ async fn main() -> Result<()> {
         inbound_tx
             .send(InboundMessage::Connection(ConnectionStatus::Connecting))
             .await?;
-        let (ws_stream, _) = connect_async("ws://127.0.0.1:3000/ws").await?;
+        // let (ws_stream, _) = connect_async("ws://127.0.0.1:3000/ws").await?;
+        let (ws_stream, _) = connect_async("wss://relay.madavidcoder.hackclub.app/ws")
+            .await?;
         let (mut tx, mut rx) = ws_stream.split();
         inbound_tx
             .send(InboundMessage::Connection(ConnectionStatus::Connected))
@@ -1434,7 +1440,7 @@ async fn main() -> Result<()> {
                             },
                             _ => {},
                         },
-                        Some(Err(_)) => {
+                        Some(Err(e)) => {
                             break;
                         },
                         None => {
