@@ -174,19 +174,16 @@ pub async fn save_conversation(conv: &Conversation, pool: &SqlitePool) -> Result
     .await?;
 
     if !conv.users.is_empty() {
-        sqlx::QueryBuilder::new(
-            "INSERT INTO contacts (user_id, username, display_name, added_at) ",
-        )
-        .push_values(&conv.users, |mut b, user| {
-            b.push_bind(user.id.to_string())
-                .push_bind(&user.username)
-                .push_bind(Some(&user.display_name).filter(|a| !a.is_empty()))
-                .push_bind(Utc::now().to_rfc3339());
-        })
-        .push("ON CONFLICT (user_id) DO UPDATE SET username = excluded.username")
-        .build()
-        .execute(&mut *trans)
-        .await?;
+        sqlx::QueryBuilder::new("INSERT INTO contacts (user_id, username, added_at) ")
+            .push_values(&conv.users, |mut b, user| {
+                b.push_bind(user.id.to_string())
+                    .push_bind(&user.username)
+                    .push_bind(Utc::now().to_rfc3339());
+            })
+            .push("ON CONFLICT (user_id) DO UPDATE SET username = excluded.username")
+            .build()
+            .execute(&mut *trans)
+            .await?;
 
         sqlx::QueryBuilder::new("INSERT INTO conversation_members (conversation_id, user_id) ")
             .push_values(&conv.users, |mut b, user| {
@@ -567,19 +564,16 @@ pub async fn save_message(
     let now = Utc::now().to_rfc3339();
 
     if !conv.users.is_empty() {
-        sqlx::QueryBuilder::new(
-            "INSERT INTO contacts (user_id, username, display_name, added_at) ",
-        )
-        .push_values(&conv.users, |mut b, user| {
-            b.push_bind(user.id.to_string())
-                .push_bind(&user.username)
-                .push_bind(Some(&user.display_name).filter(|a| !a.is_empty()))
-                .push_bind(&now);
-        })
-        .push("ON CONFLICT (user_id) DO UPDATE SET username = excluded.username")
-        .build()
-        .execute(&mut *trans)
-        .await?;
+        sqlx::QueryBuilder::new("INSERT INTO contacts (user_id, username, added_at) ")
+            .push_values(&conv.users, |mut b, user| {
+                b.push_bind(user.id.to_string())
+                    .push_bind(&user.username)
+                    .push_bind(&now);
+            })
+            .push("ON CONFLICT (user_id) DO UPDATE SET username = excluded.username")
+            .build()
+            .execute(&mut *trans)
+            .await?;
 
         sqlx::QueryBuilder::new("INSERT INTO conversation_members (conversation_id, user_id) ")
             .push_values(&conv.users, |mut b, user| {

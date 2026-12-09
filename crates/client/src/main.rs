@@ -269,10 +269,12 @@ impl App {
                 message,
                 timestamp,
             } => {
+                let cid = conversation.id;
+
                 let msg = relay_common::Message {
                     id: message_id,
                     sender_id,
-                    conversation_id: conversation.id,
+                    conversation_id: cid,
                     content: message,
                     created_at: timestamp,
                     edited_at: None,
@@ -309,10 +311,13 @@ impl App {
                     };
 
                     self.conversations.insert(0, conversation);
+                } else {
+                    self.contacts = local_db::get_contacts(self.get_db()?).await?;
+                    self.conversations.insert(0, (conversation, 1));
                 }
 
                 if active {
-                    local_db::mark_as_read(&conversation.id, self.get_db()?).await?;
+                    local_db::mark_as_read(&cid, self.get_db()?).await?;
                 }
             }
             ServerProtocol::Error { code, timestamp: _ } => {
