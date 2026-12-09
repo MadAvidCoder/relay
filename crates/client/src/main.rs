@@ -1427,7 +1427,7 @@ async fn main() -> Result<()> {
 
     let mut app = App::new(inbound_rx, outbound_tx).await?;
 
-    let websocket_task: tokio::task::JoinHandle<Result<(), Error>> = tokio::spawn(async move {
+    let mut websocket_task: tokio::task::JoinHandle<Result<(), Error>> = tokio::spawn(async move {
         inbound_tx
             .send(InboundMessage::Connection(ConnectionStatus::Connecting))
             .await?;
@@ -1495,8 +1495,23 @@ async fn main() -> Result<()> {
     let res = app.run().await;
 
     let _ = shutdown_tx.send(());
-    let _ = websocket_task.await;
 
+    match tokio::time::timeout(std::time::Duration::from_secs(2), &mut websocket_task).await {
+        Ok(Ok(Ok(()))) => {
+            //clean
+        }
+        Ok(Ok(Err(_))) => {
+            //ws error
+        }
+        Ok(Err(_)) => {
+            // websocket task error
+        }
+        Err(_) => {
+            // failed to shutdown in time
+            websocket_task.abort();
+            let _ = websocket_task.await;
+        }
+    }
     crossterm::execute!(std::io::stdout(), crossterm::event::DisableMouseCapture)?;
     ratatui::restore();
 
