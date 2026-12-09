@@ -81,29 +81,83 @@ pub async fn add_user_to_conversation(
     Ok(())
 }
 
-pub async fn get_conversation_members(
+pub async fn get_conversation(
     pool: &PgPool,
     conversation_id: Uuid,
     user_id: Uuid,
-) -> Result<Vec<User>, Error> {
+) -> Result<Conversation, Error> {
     if !sqlx::query!("SELECT EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND user_id = $2) AS is_member", conversation_id, user_id).fetch_one(pool).await?.is_member.unwrap_or(false)
     {
         return Err(Error::RowNotFound);
     }
 
-    let rows = sqlx::query!(
+    let users: Vec<User> = sqlx::query!(
         "SELECT u.id, u.username, u.display_name FROM users u INNER JOIN conversation_members cm ON u.id = cm.user_id WHERE cm.conversation_id = $1",
         conversation_id,
     )
     .fetch_all(pool)
-    .await?;
-
-    let users = rows
+    .await?
         .into_iter()
         .map(|row| User::new_with_id(row.id, row.username, row.display_name))
         .collect();
 
-    Ok(users)
+    let conv = sqlx::query!(
+        r#"SELECT
+            c.id,
+            c.type AS "c_type: relay_common::ConversationType",
+            c.name,
+            c.created_at,
+            m.sender_id,
+            m.content,
+            m.edited_at,
+            m.deleted_at,
+            m.id AS message_id,
+            m.created_at AS message_created
+        FROM conversations c
+        LEFT JOIN LATERAL (
+            SELECT
+                m.sender_id,
+                m.content,
+                m.edited_at,
+                m.deleted_at,
+                m.id,
+                m.created_at
+            FROM messages m
+            WHERE conversation_id = c.id
+            ORDER BY created_at DESC
+            LIMIT 1
+        ) m ON true
+        WHERE c.id = $1
+        "#,
+        conversation_id
+    )
+    .fetch_one(pool)
+    .await?;
+
+    Ok(Conversation {
+        id: conv.id,
+        users,
+        conversation_type: conv.c_type,
+        name: conv.name,
+        latest_message: if let Some(id) = conv.message_id
+            && let Some(sender_id) = conv.sender_id
+            && let Some(content) = conv.content
+            && let Some(created_at) = conv.message_created
+        {
+            Some(Message {
+                id,
+                sender_id,
+                conversation_id,
+                content,
+                created_at,
+                edited_at: conv.edited_at,
+                deleted_at: conv.deleted_at,
+            })
+        } else {
+            None
+        },
+        created_at: conv.created_at,
+    })
 }
 
 pub async fn get_user_conversations(pool: &PgPool, user: Uuid) -> Result<Vec<Conversation>, Error> {

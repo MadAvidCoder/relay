@@ -109,7 +109,7 @@ pub async fn save_conversations(convs: &[Conversation], pool: &SqlitePool) -> an
                 .push_bind(conv.latest_message.as_ref().map(|f| f.created_at.to_rfc3339()))
                 .push_bind(conv.created_at.to_rfc3339());
         })
-        .push("ON CONFLICT(id) DO UPDATE SET name = excluded.name, type = excluded.type, last_message_at = COALESCE(excluded.last_message_at, conversations.last_message_at)")
+        .push("ON CONFLICT(id) DO UPDATE SET name = excluded.name, type = excluded.type, last_message_at = MAX(excluded.last_message_at, conversations.last_message_at)")
         .build()
         .execute(&mut *trans).await?;
 
@@ -158,7 +158,7 @@ pub async fn save_conversation(conv: &Conversation, pool: &SqlitePool) -> Result
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 type = excluded.type,
-                last_message_at = COALESCE(excluded.last_message_at, conversations.last_message_at)"#,
+                last_message_at = MAX(excluded.last_message_at, conversations.last_message_at)"#,
         &conv.id.to_string(),
         &conv.name,
         match conv.conversation_type {
@@ -537,7 +537,61 @@ pub async fn save_messages(msgs: &[Message], pool: &SqlitePool) -> anyhow::Resul
     Ok(())
 }
 
-pub async fn save_message(msg: &Message, pool: &SqlitePool) -> Result<(), sqlx::Error> {
+pub async fn save_message(
+    msg: &Message,
+    conv: &Conversation,
+    pool: &SqlitePool,
+) -> Result<(), sqlx::Error> {
+    let mut trans = pool.begin().await?;
+
+    sqlx::query!(
+        r#"INSERT INTO conversations
+            (id, name, type, last_message_at, created_at)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                type = excluded.type,
+                last_message_at = MAX(excluded.last_message_at, conversations.last_message_at)"#,
+        &conv.id.to_string(),
+        &conv.name,
+        match conv.conversation_type {
+            ConversationType::DM => "dm",
+            ConversationType::Group => "group",
+        },
+        Some(msg.created_at.to_rfc3339()),
+        conv.created_at.to_rfc3339(),
+    )
+    .execute(&mut *trans)
+    .await?;
+
+    let now = Utc::now().to_rfc3339();
+
+    if !conv.users.is_empty() {
+        sqlx::QueryBuilder::new(
+            "INSERT INTO contacts (user_id, username, display_name, added_at) ",
+        )
+        .push_values(&conv.users, |mut b, user| {
+            b.push_bind(user.id.to_string())
+                .push_bind(&user.username)
+                .push_bind(Some(&user.display_name).filter(|a| !a.is_empty()))
+                .push_bind(&now);
+        })
+        .push("ON CONFLICT (user_id) DO UPDATE SET username = excluded.username")
+        .build()
+        .execute(&mut *trans)
+        .await?;
+
+        sqlx::QueryBuilder::new("INSERT INTO conversation_members (conversation_id, user_id) ")
+            .push_values(&conv.users, |mut b, user| {
+                b.push_bind(conv.id.to_string())
+                    .push_bind(user.id.to_string());
+            })
+            .push("ON CONFLICT (conversation_id, user_id) DO NOTHING")
+            .build()
+            .execute(&mut *trans)
+            .await?;
+    }
+
     sqlx::query!(
         r#"INSERT INTO messages (
             id,
@@ -561,9 +615,11 @@ pub async fn save_message(msg: &Message, pool: &SqlitePool) -> Result<(), sqlx::
         msg.edited_at.as_ref().map(|x| x.to_rfc3339()),
         msg.deleted_at.as_ref().map(|a| a.to_rfc3339()),
     )
-    .execute(pool)
-    .await
-    .map(|_| ())
+    .execute(&mut *trans)
+    .await?;
+
+    trans.commit().await?;
+    Ok(())
 }
 
 pub async fn get_messages(

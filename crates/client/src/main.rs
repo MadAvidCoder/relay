@@ -265,21 +265,21 @@ impl App {
             ServerProtocol::NewMessage {
                 message_id,
                 sender_id,
-                conversation_id,
+                conversation,
                 message,
                 timestamp,
             } => {
                 let msg = relay_common::Message {
                     id: message_id,
                     sender_id,
-                    conversation_id,
+                    conversation_id: conversation.id,
                     content: message,
                     created_at: timestamp,
                     edited_at: None,
                     deleted_at: None,
                 };
-                local_db::save_message(&msg, self.get_db()?).await?;
-                let history = self.messages.entry(conversation_id).or_default();
+                local_db::save_message(&msg, &conversation, self.get_db()?).await?;
+                let history = self.messages.entry(conversation.id).or_default();
                 if history.iter().any(|e| e.id == msg.id) {
                     return Ok(());
                 }
@@ -292,7 +292,7 @@ impl App {
                     ..
                 } = &self.screen
                 {
-                    *act_id == conversation_id
+                    *act_id == conversation.id
                 } else {
                     false
                 };
@@ -300,7 +300,7 @@ impl App {
                 if let Some(ind) = self
                     .conversations
                     .iter()
-                    .position(|c| c.0.id == conversation_id)
+                    .position(|c| c.0.id == conversation.id)
                 {
                     let mut conversation = self.conversations.remove(ind);
                     conversation.0.latest_message = history.last().cloned();
@@ -312,7 +312,7 @@ impl App {
                 }
 
                 if active {
-                    local_db::mark_as_read(&conversation_id, self.get_db()?).await?;
+                    local_db::mark_as_read(&conversation.id, self.get_db()?).await?;
                 }
             }
             ServerProtocol::Error { code, timestamp: _ } => {

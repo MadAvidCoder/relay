@@ -327,7 +327,7 @@ pub enum ServerProtocol {
     NewMessage {
         message_id: Uuid,
         sender_id: Uuid,
-        conversation_id: Uuid,
+        conversation: Conversation,
         message: String,
         timestamp: DateTime<Utc>,
     },

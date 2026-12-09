@@ -176,26 +176,26 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                             }
                                             let sender_id = user_id.unwrap();
 
-                                            let users = match db::conversations::get_conversation_members(&state.db, conversation_id, user_id.unwrap()).await {
-                                                Ok(users) => {
-                                                    if users.is_empty() {
+                                            let conversation = match db::conversations::get_conversation(&state.db, conversation_id, user_id.unwrap()).await {
+                                                Ok(c) => {
+                                                    if c.users.is_empty() {
                                                         eprintln!("Conversation not found. Cannot send message.");
                                                         socket.send(Message::Text(ServerProtocol::Error {code: ErrorCodes::ConversationNotFound, timestamp: chrono::Utc::now()}.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
                                                             eprintln!("Error sending conversation not found error to client: {:?}", e);
                                                         });
                                                         continue;
                                                     }
-                                                    if !users.iter().any(|user| user.id == sender_id) {
+                                                    if !c.users.iter().any(|user| user.id == sender_id) {
                                                         eprintln!("Sender is not a member of the conversation. Cannot send message.");
                                                         socket.send(Message::Text(ServerProtocol::Error {code: ErrorCodes::Unauthorised, timestamp: chrono::Utc::now()}.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
                                                             eprintln!("Error sending unauthorized error to client: {:?}", e);
                                                         });
                                                         continue;
                                                     }
-                                                    users
+                                                    c
                                                 },
                                                 Err(e) => {
-                                                    eprintln!("Error querying conversation members from database: {:?}", e);
+                                                    eprintln!("Error querying conversation from database: {:?}", e);
                                                     socket.send(Message::Text(ServerProtocol::Error {code: ErrorCodes::InternalError, timestamp: chrono::Utc::now()}.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
                                                         eprintln!("Error sending internal error to client: {:?}", e);
                                                     });
@@ -214,21 +214,17 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                                 }
                                             };
 
-                                            for user in users {
+                                            for user in &conversation.users {
                                                 let recipient_id = user.id;
 
                                                 let state_read = state.conns.read().await;
                                                 let sender = state_read.get(recipient_id).map(|recipient_conn| recipient_conn.sender.clone());
                                                 drop(state_read);
-                                                if let Some(sender) = sender {
-                                                    if let Err(e) = sender.send(ServerProtocol::NewMessage { message_id: msg.id, sender_id: msg.sender_id, conversation_id: msg.conversation_id, message: msg.content.clone(), timestamp: msg.created_at }).await
+                                                if let Some(sender) = sender
+                                                    && let Err(e) = sender.send(ServerProtocol::NewMessage { message_id: msg.id, sender_id: msg.sender_id, conversation: conversation.clone(), message: msg.content.clone(), timestamp: msg.created_at }).await
                                                     {
                                                         eprintln!("Error sending message to recipient: {:?}", e);
                                                     }
-                                                } else {
-                                                    eprintln!("Recpient is not connected. Sending history is not yet implemented.");
-                                                    // todo : send messages when recipient connects
-                                                }
                                             }
                                         },
                                         ClientProtocol::GetConversations => {
