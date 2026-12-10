@@ -1178,20 +1178,29 @@ impl App {
         last_message_len: &mut Option<usize>,
         highlight: Option<Uuid>,
     ) {
-        let active: Vec<Span> = contacts
+        let mut active: Vec<&User> = contacts
             .values()
-            .filter_map(|cont| {
-                if !online.contains(&cont.id) || logged_in_id == cont.id {
-                    None
+            .filter(|cont| online.contains(&cont.id) && logged_in_id != cont.id)
+            .collect();
+
+        active.sort_by_key(|c| {
+            if c.display_name.is_empty() {
+                c.username.to_lowercase()
+            } else {
+                c.display_name.to_lowercase()
+            }
+        });
+        let active: Vec<Span> = active
+            .into_iter()
+            .map(|cont| {
+                if cont.display_name.is_empty() {
+                    format!("@{}", cont.username).italic()
                 } else {
-                    if cont.display_name.is_empty() {
-                        Some(format!("@{}", cont.username).italic())
-                    } else {
-                        Some(cont.display_name.clone().into())
-                    }
+                    cont.display_name.clone().into()
                 }
             })
             .collect();
+
         let block = Block::default()
             .borders(Borders::LEFT | Borders::TOP | Borders::BOTTOM)
             .border_style(if focused {
