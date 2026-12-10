@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO messages (\n            id,\n            conversation_id,\n            sender_id,\n            content,\n            created_at,\n            edited_at,\n            deleted_at\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7)\n        ON CONFLICT(id) DO UPDATE SET\n            content = excluded.content,\n            edited_at = excluded.edited_at,\n            deleted_at = excluded.deleted_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "91807b46ceb1fa59fd4bc94d77264c7e75cf8289d59c41abcddde8c10bb6b529"
+}

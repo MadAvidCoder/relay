@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT COUNT(*) AS count\n        FROM messages m\n        JOIN conversations c\n            ON c.id = m.conversation_id\n        WHERE c.id = $1\n        AND m.sender_id != $2\n        AND m.deleted_at IS NULL\n        AND (\n            c.last_read_at IS NULL\n            OR m.created_at > c.last_read_at\n            OR (\n                m.created_at = c.last_read_at\n                AND m.id > c.last_read_id\n            )\n        );\n    ",
+  "describe": {
+    "columns": [
+      {
+        "name": "count",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9b36f4f0f6acbba8ad35a9b79e5716c4e2ec2a12d428d4985a3adcffa2e7370f"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO conversations\n            (id, name, type, last_message_at, created_at)\n            VALUES ($1, $2, $3, $4, $5)\n            ON CONFLICT(id) DO UPDATE SET\n                name = excluded.name,\n                type = excluded.type,\n                last_message_at = MAX(excluded.last_message_at, conversations.last_message_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "b2fdbbadcdafe0c5038710cb70ba4362a4cb4114d61cbfcf7e36f6efe5f75489"
+}

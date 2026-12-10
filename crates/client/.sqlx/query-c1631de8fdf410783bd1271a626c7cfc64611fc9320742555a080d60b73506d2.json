@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO contacts\n            (user_id, username, display_name, added_at)\n            VALUES ($1, $2, $3, $4)\n            ON CONFLICT(user_id) DO UPDATE SET\n                username = excluded.username,\n                display_name = excluded.display_name\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "c1631de8fdf410783bd1271a626c7cfc64611fc9320742555a080d60b73506d2"
+}

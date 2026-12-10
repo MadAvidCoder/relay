@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE conversations\n        SET\n            last_read_at = (\n                SELECT created_at\n                FROM messages\n                WHERE conversation_id = $1\n                ORDER BY created_at DESC, id DESC\n                LIMIT 1\n            ),\n            last_read_id = (\n                SELECT id\n                FROM messages\n                WHERE conversation_id = $1\n                ORDER BY created_at DESC, id DESC\n                LIMIT 1\n            )\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b5f2ce1767df71b1c3223078910842d0c78e0e064393c8f1ce0c9dd070746bd2"
+}
