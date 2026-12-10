@@ -787,6 +787,20 @@ impl App {
                                         *highlighted = None;
                                         *selected_conv = selection;
                                         *active_conv = selection;
+                                        if let Some(id) = &*active_conv {
+                                            if let Some(conv) = self
+                                                .conversations
+                                                .iter_mut()
+                                                .find(|c| c.0.id == *id)
+                                            {
+                                                conv.1 = 0;
+                                            }
+                                            local_db::mark_as_read(
+                                                id,
+                                                self.db.as_ref().ok_or(anyhow!("error with db"))?,
+                                            )
+                                            .await?;
+                                        }
                                     }
                                 }
                                 _ => {}
@@ -1358,6 +1372,19 @@ impl App {
                         .map(|u| u.username.as_str())
                         .unwrap_or("Logged Out"),
                 );
+                let filtered = if let Some(u) = active_conv
+                    .and_then(|a| self.conversations.iter().find(|x| x.0.id == a))
+                    .map(|f| f.0.users.iter().map(|f| f.id).collect::<Vec<_>>())
+                {
+                    self.contacts
+                        .iter()
+                        .filter(|x| u.contains(x.0))
+                        .map(|y| (*y.0, y.1.clone()))
+                        .collect()
+                } else {
+                    HashMap::new()
+                };
+
                 let x = Vec::new();
                 Self::draw_messages(
                     frame,
@@ -1367,7 +1394,7 @@ impl App {
                         &x
                     },
                     *focus == FocusPoints::Messages,
-                    &self.contacts,
+                    &filtered,
                     &self.online_users,
                     rows[0],
                     self.user.as_ref().map(|f| f.id).unwrap_or(Uuid::nil()),
