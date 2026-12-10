@@ -16,7 +16,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use ratatui_textarea::TextArea;
-use relay_common::{ClientProtocol, Conversation, Message, User};
+use relay_common::{ClientProtocol, ConnectionStatus, Conversation, Message, User};
 use strum::Display;
 use uuid::Uuid;
 
@@ -26,7 +26,7 @@ pub enum SearchResult {
     Command(Command),
     Conversation(Conversation),
     Message(Message),
-    Contact(User),
+    Contact((User, relay_common::ConnectionStatus)),
 }
 impl SearchResult {
     pub fn len(&self) -> usize {
@@ -56,13 +56,18 @@ impl SearchResult {
             SearchResult::Contact(user) => vec![
                 // TODO: truncate to max like 3 lines around the interesting bit
                 Line::from(vec![
-                    Span::from(user.display_name.as_str()),
-                    if user.display_name.is_empty() {
+                    Span::from(user.0.display_name.as_str()),
+                    if user.0.display_name.is_empty() {
                         "@".italic().dim()
                     } else {
                         " ".into()
                     },
-                    Span::from(user.username.as_str()).italic().dim(),
+                    Span::from(user.0.username.as_str()).italic().dim(),
+                    Span::from(" "),
+                    match user.1 {
+                        relay_common::ConnectionStatus::Offline => "⦾".gray(),
+                        relay_common::ConnectionStatus::Online => "⦿".green(),
+                    },
                 ])
                 .bold(),
             ],
@@ -94,12 +99,13 @@ impl SearchResult {
             }
             Self::Contact(c) => {
                 app.popup = Some(Box::new(ContactPopup {
-                    contact: c.clone(),
+                    contact: c.0.clone(),
+                    activity: c.1,
                     selfid: app.user.as_ref().map(|x| x.id).unwrap_or(Uuid::nil()),
-                    groups: local_db::get_user_conversations(&c.id, app.get_db()?).await?,
+                    groups: local_db::get_user_conversations(&c.0.id, app.get_db()?).await?,
                     latest_msg: {
                         let mut msgs =
-                            local_db::get_latest_user_messages(&c.id, app.get_db()?).await?;
+                            local_db::get_latest_user_messages(&c.0.id, app.get_db()?).await?;
                         if msgs.is_empty() {
                             None
                         } else {
@@ -160,13 +166,13 @@ impl From<Command> for SearchResult {
     }
 }
 
-impl From<User> for SearchResult {
-    fn from(u: User) -> Self {
+impl From<(User, ConnectionStatus)> for SearchResult {
+    fn from(u: (User, ConnectionStatus)) -> Self {
         Self::Contact(u)
     }
 }
-impl From<&User> for SearchResult {
-    fn from(u: &User) -> Self {
+impl From<&(User, ConnectionStatus)> for SearchResult {
+    fn from(u: &(User, ConnectionStatus)) -> Self {
         Self::from(u.clone())
     }
 }
@@ -251,44 +257,44 @@ impl CommandMode {
                 if query.trim().is_empty() {
                     return Ok(all.to_vec());
                 }
-                let mut all: Vec<_> =
-                    all.iter()
-                        .map(|f| {
-                            let q = query.trim();
-                            let score = match f {
-                                SearchResult::Conversation(c) => {
-                                    Self::matches(c.name.as_deref().unwrap_or(""), q)
-                                        .max(
-                                            c.users
-                                                .iter()
-                                                .map(|x| Self::matches(&x.display_name, q))
-                                                .max_by(f64::total_cmp)
-                                                .unwrap_or(0f64),
-                                        )
-                                        .max(
-                                            c.users
-                                                .iter()
-                                                .map(|x| Self::matches(&x.username, q))
-                                                .max_by(f64::total_cmp)
-                                                .unwrap_or(0f64),
-                                        )
+                let mut all: Vec<_> = all
+                    .iter()
+                    .map(|f| {
+                        let q = query.trim();
+                        let score = match f {
+                            SearchResult::Conversation(c) => {
+                                Self::matches(c.name.as_deref().unwrap_or(""), q)
+                                    .max(
+                                        c.users
+                                            .iter()
+                                            .map(|x| Self::matches(&x.display_name, q))
+                                            .max_by(f64::total_cmp)
+                                            .unwrap_or(0f64),
+                                    )
+                                    .max(
+                                        c.users
+                                            .iter()
+                                            .map(|x| Self::matches(&x.username, q))
+                                            .max_by(f64::total_cmp)
+                                            .unwrap_or(0f64),
+                                    )
+                            }
+                            SearchResult::Message(m) => {
+                                if m.content.to_lowercase().contains(q) {
+                                    1.0
+                                } else {
+                                    0.0
                                 }
-                                SearchResult::Message(m) => {
-                                    if m.content.to_lowercase().contains(q) {
-                                        1.0
-                                    } else {
-                                        0.0
-                                    }
-                                }
-                                SearchResult::Contact(c) => Self::matches(&c.display_name, q)
-                                    .max(Self::matches(&c.username, q)),
+                            }
+                            SearchResult::Contact(c) => Self::matches(&c.0.display_name, q)
+                                .max(Self::matches(&c.0.username, q)),
 
-                                SearchResult::Command(_) => unreachable!(),
-                            };
-                            (f, score)
-                        })
-                        .filter(|(_, score)| *score >= thresh)
-                        .collect();
+                            SearchResult::Command(_) => unreachable!(),
+                        };
+                        (f, score)
+                    })
+                    .filter(|(_, score)| *score >= thresh)
+                    .collect();
                 all.sort_by(|a, b| b.1.total_cmp(&a.1));
                 Ok(all.into_iter().map(|(com, _)| com.clone()).collect())
             }
@@ -511,7 +517,7 @@ impl Popup for PalettePopup {
                                     app.contacts
                                         .iter()
                                         .filter_map(|x| {
-                                            if x.id != u.id { Some(x.into()) } else { None }
+                                            if *x.0 != u.id { Some(x.1.into()) } else { None }
                                         })
                                         .collect()
                                 } else {
@@ -611,7 +617,7 @@ impl Command {
                 let all: Vec<Uuid> = app
                     .contacts
                     .iter()
-                    .filter_map(|a| if a.id == me { None } else { Some(a.id) })
+                    .filter_map(|a| if *a.0 == me { None } else { Some(*a.0) })
                     .collect();
                 app.popup = Some(Box::new(super::new_dm::NewDMPopup {
                     search,
@@ -659,7 +665,7 @@ impl Command {
                 let all: Vec<Uuid> = app
                     .contacts
                     .iter()
-                    .filter_map(|a| if a.id == me { None } else { Some(a.id) })
+                    .filter_map(|a| if *a.0 == me { None } else { Some(*a.0) })
                     .collect();
                 app.popup = Some(Box::new(super::new_group::NewGroupPopup {
                     name,
@@ -710,8 +716,8 @@ impl Command {
                         .contacts
                         .iter()
                         .filter_map(|x| {
-                            if x.id != user.id {
-                                Some(x.into())
+                            if *x.0 != user.id {
+                                Some(x.1.into())
                             } else {
                                 None
                             }

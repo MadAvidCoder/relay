@@ -4,6 +4,7 @@ mod popup;
 use anyhow::{Error, Result, anyhow};
 use crossterm::event::{Event, EventStream, KeyCode, KeyModifiers, MouseEventKind};
 use futures_util::{SinkExt, StreamExt, future::try_join_all};
+use itertools::Itertools;
 use popup::Popup;
 use ratatui::{
     Frame,
@@ -23,6 +24,8 @@ use relay_common::{
 use relay_common::{Message, MessageCursor};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
+use std::iter::once;
+use std::iter::repeat;
 use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite};
 use uuid::Uuid;
@@ -102,7 +105,7 @@ struct App {
     user: Option<User>,
     connection_status: ConnectionStatus,
     messages: HashMap<Uuid, Vec<Message>>,
-    contacts: Vec<User>,
+    contacts: HashMap<Uuid, (User, relay_common::ConnectionStatus)>,
     db: Option<SqlitePool>,
     tx: mpsc::Sender<ClientProtocol>,
     rx: mpsc::Receiver<InboundMessage>,
@@ -134,7 +137,7 @@ impl App {
                 password,
                 active: LoginFields::Username,
             },
-            contacts: Vec::new(),
+            contacts: HashMap::new(),
             db: None,
         })
     }
@@ -185,9 +188,28 @@ impl App {
 
     async fn handle_server_message(&mut self, msg: Box<ServerProtocol>) -> Result<()> {
         match *msg {
+            ServerProtocol::ActivityUpdate { user_id, status } => {
+                if let Some(c) = self.contacts.get_mut(&user_id) {
+                    c.1 = status;
+                }
+            }
+            ServerProtocol::ActivitySummary { active_users } => {
+                for c in self.contacts.iter_mut() {
+                    c.1.1 = if active_users.contains(c.0) {
+                        relay_common::ConnectionStatus::Online
+                    } else {
+                        relay_common::ConnectionStatus::Offline
+                    };
+                }
+            }
             ServerProtocol::AuthSuccess { user, timestamp: _ } => {
                 self.db = Some(local_db::init(&user.username).await?);
-                self.contacts = local_db::get_contacts(self.get_db()?).await?;
+                self.contacts = local_db::get_contacts(self.get_db()?)
+                    .await?
+                    .into_iter()
+                    .zip(repeat(relay_common::ConnectionStatus::Offline))
+                    .map(|x| (x.0.id, x))
+                    .collect();
                 local_db::save_contact(user.clone(), self.get_db()?).await?;
                 let mut t = Box::new(TextArea::default());
                 t.set_cursor_line_style(Style::default());
@@ -312,7 +334,12 @@ impl App {
 
                     self.conversations.insert(0, conversation);
                 } else {
-                    self.contacts = local_db::get_contacts(self.get_db()?).await?;
+                    for u in local_db::get_contacts(self.get_db()?).await?.into_iter() {
+                        self.contacts
+                            .entry(u.id)
+                            .or_insert((u, relay_common::ConnectionStatus::Offline));
+                    }
+
                     self.conversations.insert(0, (conversation, 1));
                 }
 
@@ -345,7 +372,12 @@ impl App {
                 timestamp: _,
             } => {
                 local_db::save_conversations(&conversations, self.get_db()?).await?;
-                self.contacts = local_db::get_contacts(self.get_db()?).await?;
+                self.contacts = local_db::get_contacts(self.get_db()?)
+                    .await?
+                    .into_iter()
+                    .zip(repeat(relay_common::ConnectionStatus::Offline))
+                    .map(|x| (x.0.id, x))
+                    .collect();
                 if let Screens::Main { scroll, .. } = &mut self.screen {
                     *scroll = scroll.content_length(conversations.len());
                 }
@@ -357,10 +389,9 @@ impl App {
                     g.users.iter_mut().for_each(|x| {
                         x.display_name = self
                             .contacts
-                            .iter()
-                            .find(|z| z.id == x.id)
+                            .get(&x.id)
                             .and_then(|q| {
-                                let y = q.display_name.clone();
+                                let y = q.0.display_name.clone();
                                 if y.trim().is_empty() { None } else { Some(y) }
                             })
                             .unwrap_or(x.display_name.clone())
@@ -446,10 +477,10 @@ impl App {
                 .contacts
                 .iter()
                 .filter_map(|a| {
-                    if Some(a.id) == self.user.as_ref().map(|f| f.id) {
+                    if Some(*a.0) == self.user.as_ref().map(|f| f.id) {
                         None
                     } else {
-                        Some(a.id)
+                        Some(*a.0)
                     }
                 })
                 .collect();
@@ -458,18 +489,18 @@ impl App {
         let mut scored: Vec<_> = self
             .contacts
             .iter()
-            .filter(|x| Some(x.id) != self.user.as_ref().map(|f| f.id))
+            .filter(|x| Some(*x.0) != self.user.as_ref().map(|f| f.id))
             .map(|u| {
                 let display_score =
-                    strsim::jaro_winkler(&u.display_name.to_string().to_lowercase(), query);
+                    strsim::jaro_winkler(&u.1.0.display_name.to_string().to_lowercase(), query);
                 let name_score =
-                    strsim::jaro_winkler(&u.username.to_string().to_lowercase(), query);
+                    strsim::jaro_winkler(&u.1.0.username.to_string().to_lowercase(), query);
                 (u, display_score.max(name_score))
             })
             .filter(|(_, score)| *score >= thresh)
             .collect();
         scored.sort_by(|a, b| b.1.total_cmp(&a.1));
-        scored.into_iter().map(|(com, _)| com.id).collect()
+        scored.into_iter().map(|(com, _)| *com.0).collect()
     }
 
     async fn handle_event(&mut self, event: Event) -> Result<()> {
@@ -635,8 +666,8 @@ impl App {
                         .contacts
                         .iter()
                         .filter_map(|x| {
-                            if x.id != self.user.clone().map(|x| x.id).unwrap_or(Uuid::nil()) {
-                                Some(x.into())
+                            if *x.0 != self.user.clone().map(|x| x.id).unwrap_or(Uuid::nil()) {
+                                Some(x.1.into())
                             } else {
                                 None
                             }
@@ -904,7 +935,7 @@ impl App {
         active: &Option<Uuid>,
         bar: &mut ScrollbarState,
         conv_height: &mut usize,
-        contacts: &[User],
+        contacts: &HashMap<Uuid, (User, relay_common::ConnectionStatus)>,
     ) {
         let [scrollbar_area, _, content_area] = Layout::horizontal([
             Constraint::Length(1),
@@ -951,24 +982,25 @@ impl App {
                                 conv.0.users.first().map(|x| x.id)
                             };
                             let display = sender_id
-                                .and_then(|s| {
-                                    contacts
-                                        .iter()
-                                        .find(|f| f.id == s)
-                                        .map(|x| x.display_name.clone())
-                                })
+                                .and_then(|s| contacts.get(&s).map(|x| x.0.display_name.clone()))
                                 .unwrap_or(String::new());
                             let username = format!(
                                 "@{}",
                                 sender_id
                                     .and_then(|s| {
-                                        contacts
-                                            .iter()
-                                            .find(|f| f.id == s)
-                                            .map(|x| x.username.clone())
+                                        contacts.get(&s).map(|x| x.0.username.clone())
                                     })
                                     .unwrap_or(String::new())
                             );
+
+                            let activity = sender_id
+                                .and_then(|s| {
+                                    contacts.get(&s).map(|c| match c.1 {
+                                        relay_common::ConnectionStatus::Offline => " ⦾".gray(),
+                                        relay_common::ConnectionStatus::Online => " ⦿".green(),
+                                    })
+                                })
+                                .unwrap_or(Span::default());
 
                             let colour = if &Some(conv.0.id) == sel && &Some(conv.0.id) == active {
                                 Color::Green
@@ -991,6 +1023,7 @@ impl App {
                                         .style(Style::default().italic().bold().fg(Color::Red)),
                                         Span::from(username)
                                             .style(Style::default().italic().fg(colour)),
+                                        activity,
                                     ]),
                                     Line::from(""),
                                     Line::from(""),
@@ -1006,6 +1039,7 @@ impl App {
                                         .style(Style::default().italic().bold().fg(Color::Red)),
                                         Span::from(display)
                                             .style(Style::default().bold().fg(colour)),
+                                        activity,
                                     ]),
                                     Line::from(format!(" {}", username))
                                         .style(Style::default().italic().dim().fg(colour)),
@@ -1119,13 +1153,27 @@ impl App {
         frame: &mut Frame,
         messages: &[Message],
         focused: bool,
-        contacts: &[User],
+        contacts: &HashMap<Uuid, (User, relay_common::ConnectionStatus)>,
         area: Rect,
         logged_in_id: Uuid,
         scroll: &mut ScrollbarState,
         last_message_len: &mut Option<usize>,
         highlight: Option<Uuid>,
     ) {
+        let active: Vec<Span> = contacts
+            .values()
+            .filter_map(|cont| {
+                if cont.1 == relay_common::ConnectionStatus::Offline {
+                    None
+                } else {
+                    if cont.0.display_name.is_empty() {
+                        Some(cont.0.username.clone().italic())
+                    } else {
+                        Some(cont.0.display_name.clone().into())
+                    }
+                }
+            })
+            .collect();
         let block = Block::default()
             .borders(Borders::LEFT | Borders::TOP | Borders::BOTTOM)
             .border_style(if focused {
@@ -1133,7 +1181,16 @@ impl App {
             } else {
                 Style::default()
             })
-            .title("Main Message Area");
+            .title(if !active.is_empty() {
+                Line::from(
+                    once(" ⦿ ACTIVE: ".bold().green())
+                        .chain(active.into_iter().intersperse(", ".into()))
+                        .chain(once(" ".into()))
+                        .collect::<Vec<Span>>(),
+                )
+            } else {
+                "".into()
+            });
         frame.render_widget(&block, area);
         let inner = block.inner(area);
         let chunks = Layout::default()
@@ -1168,12 +1225,11 @@ impl App {
                     .iter()
                     .flat_map(|mes| {
                         let sender = contacts
-                            .iter()
-                            .find(|user| user.id == mes.sender_id)
+                            .get(&mes.sender_id)
                             .map(|user_id| {
-                                let display = user_id.display_name.trim();
+                                let display = user_id.0.display_name.trim();
                                 if display.is_empty() {
-                                    format!("@{}", user_id.username)
+                                    format!("@{}", user_id.0.username)
                                 } else {
                                     display.to_string()
                                 }
@@ -1415,7 +1471,15 @@ impl App {
             }
         }
         if let Some(pop) = &mut self.popup {
-            pop.draw(frame, &self.contacts, &self.conversations);
+            pop.draw(
+                frame,
+                &(self
+                    .contacts
+                    .values()
+                    .map(|f| f.0.clone())
+                    .collect::<Vec<User>>()),
+                &self.conversations,
+            );
         }
     }
 }

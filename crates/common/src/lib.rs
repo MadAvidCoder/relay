@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt::{self, Display, Formatter},
 };
 
@@ -344,6 +344,13 @@ pub enum ServerProtocol {
         messages: Vec<Message>,
         timestamp: DateTime<Utc>,
     },
+    ActivityUpdate {
+        user_id: Uuid,
+        status: ConnectionStatus,
+    },
+    ActivitySummary {
+        active_users: HashSet<Uuid>,
+    },
 }
 
 impl ServerProtocol {
@@ -354,4 +361,10 @@ impl ServerProtocol {
     pub fn from_json(json_str: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(json_str)
     }
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq)]
+pub enum ConnectionStatus {
+    Online,
+    Offline,
 }

@@ -106,6 +106,21 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                                         socket.send(Message::Text(ServerProtocol::AuthSuccess { user: u, timestamp: chrono::Utc::now() }.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
                                                             eprintln!("Error sending auth success message to client: {:?}", e);
                                                         });
+
+                                                        let state_read = state.conns.read().await;
+                                                        for conn in state_read.get_all() {
+                                                            if let Err(e) = conn
+                                                                .1
+                                                                .sender
+                                                                .send(ServerProtocol::ActivityUpdate {
+                                                                    user_id: user_id.unwrap(),
+                                                                    status: relay_common::ConnectionStatus::Online,
+                                                                })
+                                                                .await
+                                                            {
+                                                                eprintln!("Error sending message to recipient: {:?}", e);
+                                                            }
+                                                        }
                                                     }
                                                     Err(e) => {
                                                         eprintln!("Error registering connection: {:?}", e);
@@ -248,6 +263,10 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                                                     });
                                                 }
                                             }
+                                            let perms = state.conns.read().await;
+                                            socket.send(Message::Text(ServerProtocol::ActivitySummary { active_users: perms.online()}.to_json().unwrap_or("".into()).into())).await.unwrap_or_else(|e| {
+                                                eprintln!("Error sending activity summary message to client: {:?}", e);
+                                            });
                                         },
                                         ClientProtocol::GetUsers => {
                                             if user_id.is_none() {
@@ -338,6 +357,21 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
             eprintln!("Error removing connection: {:?}", e);
         });
         drop(state_write_perms);
+
+        let state_read = state.conns.read().await;
+        for conn in state_read.get_all() {
+            if let Err(e) = conn
+                .1
+                .sender
+                .send(ServerProtocol::ActivityUpdate {
+                    user_id: uid,
+                    status: relay_common::ConnectionStatus::Offline,
+                })
+                .await
+            {
+                eprintln!("Error sending message to recipient: {:?}", e);
+            }
+        }
     }
 }
 

@@ -1,5 +1,5 @@
 use relay_common::Connection;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -30,11 +30,7 @@ impl ConnectionManager {
     }
 
     pub fn remove(&mut self, user_id: Uuid, connection_id: Uuid) -> Result<(), String> {
-        if self
-            .connections
-            .get(&user_id).map(|f| &f.connection.id)
-            != Some(&connection_id)
-        {
+        if self.connections.get(&user_id).map(|f| &f.connection.id) != Some(&connection_id) {
             return Err("Failed to remove user connection. Connection does not match.".into());
         }
         if self.connections.remove(&user_id).is_none() {
@@ -47,8 +43,11 @@ impl ConnectionManager {
         self.connections.get(&user_id)
     }
 
-    // TODO: activity statuses?
-    pub fn is_online(&self, user_id: Uuid) -> bool {
-        self.connections.contains_key(&user_id)
+    pub fn get_all(&self) -> &HashMap<Uuid, ActiveConnection> {
+        &self.connections
+    }
+
+    pub fn online(&self) -> HashSet<Uuid> {
+        self.connections.keys().copied().collect()
     }
 }

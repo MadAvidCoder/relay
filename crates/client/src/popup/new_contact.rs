@@ -182,14 +182,14 @@ impl Popup for NewContactPopup {
     fn add_loaded_users(
         &mut self,
         users: HashMap<Uuid, String>,
-        contacts: &[User],
+        contacts: &HashMap<Uuid, (User, relay_common::ConnectionStatus)>,
         logged_in: Uuid,
     ) {
         self.all = users;
         self.all.retain(|k, _| {
             !contacts
                 .iter()
-                .any(|f| f.id == *k && !f.display_name.trim().is_empty())
+                .any(|f| f.0 == k && !f.1.0.display_name.trim().is_empty())
                 && *k != logged_in
         });
         self.results = self.search(&self.search.lines().join(""), 0.65);
@@ -252,8 +252,9 @@ impl Popup for NewContactPopup {
                             display_name,
                         };
                         local_db::save_contact(user.clone(), app.get_db()?).await?;
-                        app.contacts.pop_if(|x| x.id == user.id);
-                        app.contacts = local_db::get_contacts(app.get_db()?).await?;
+                        let entry = app
+                            .contacts
+                            .insert(user.id, (user, relay_common::ConnectionStatus::Offline)); //TODO online vs offline better
                         app.popup = None;
                         return Ok(true);
                     }

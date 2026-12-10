@@ -7,7 +7,9 @@ use ratatui::{
     text::Line,
     widgets::{Block, Borders, Clear, Paragraph},
 };
-use relay_common::{ClientProtocol, Conversation, ConversationType, Message, User};
+use relay_common::{
+    ClientProtocol, ConnectionStatus, Conversation, ConversationType, Message, User,
+};
 use uuid::Uuid;
 
 use crate::{App, Screens};
@@ -18,6 +20,7 @@ use anyhow::Result;
 #[derive(Debug)]
 pub struct ContactPopup {
     pub contact: User,
+    pub activity: ConnectionStatus,
     pub latest_msg: Option<Message>,
     pub groups: Vec<Conversation>,
     pub selfid: Uuid,
@@ -113,6 +116,11 @@ impl Popup for ContactPopup {
                     .italic()
                     .dim()
                     .light_red(),
+                " ".into(),
+                match self.activity {
+                    relay_common::ConnectionStatus::Offline => "⦾".gray(),
+                    relay_common::ConnectionStatus::Online => "⦿".green(),
+                },
             ]))
             .centered()
             .style(Style::default().bg(Color::Black)),
