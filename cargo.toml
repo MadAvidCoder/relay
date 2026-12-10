@@ -4,8 +4,9 @@ resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
+repository = "https://github.com/MadAvidCoder/relay/"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
-relay-common = { path = "crates/common" }
+relay-common = { version = "0.1.0", path = "crates/common" }
