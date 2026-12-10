@@ -41,6 +41,6 @@ tokio-tungstenite = { version = "0.30.0", features = [
     "rustls",
     "rustls-tls-webpki-roots",
 ] }
-unicode-segmentation = "1.13.3"
+unicode-segmentation = "1.14.0"
 unicode-width = "0.2.3"
 uuid = "1.29.3"
