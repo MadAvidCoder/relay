@@ -23,9 +23,8 @@ use relay_common::{
 };
 use relay_common::{Message, MessageCursor};
 use sqlx::SqlitePool;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::iter::once;
-use std::iter::repeat;
 use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite};
 use uuid::Uuid;
@@ -105,7 +104,8 @@ struct App {
     user: Option<User>,
     connection_status: ConnectionStatus,
     messages: HashMap<Uuid, Vec<Message>>,
-    contacts: HashMap<Uuid, (User, relay_common::ConnectionStatus)>,
+    contacts: HashMap<Uuid, User>,
+    online_users: HashSet<Uuid>,
     db: Option<SqlitePool>,
     tx: mpsc::Sender<ClientProtocol>,
     rx: mpsc::Receiver<InboundMessage>,
@@ -139,6 +139,7 @@ impl App {
             },
             contacts: HashMap::new(),
             db: None,
+            online_users: HashSet::new(),
         })
     }
 
@@ -189,26 +190,21 @@ impl App {
     async fn handle_server_message(&mut self, msg: Box<ServerProtocol>) -> Result<()> {
         match *msg {
             ServerProtocol::ActivityUpdate { user_id, status } => {
-                if let Some(c) = self.contacts.get_mut(&user_id) {
-                    c.1 = status;
+                if status == relay_common::ConnectionStatus::Online {
+                    self.online_users.insert(user_id);
+                } else {
+                    self.online_users.remove(&user_id);
                 }
             }
             ServerProtocol::ActivitySummary { active_users } => {
-                for c in self.contacts.iter_mut() {
-                    c.1.1 = if active_users.contains(c.0) {
-                        relay_common::ConnectionStatus::Online
-                    } else {
-                        relay_common::ConnectionStatus::Offline
-                    };
-                }
+                self.online_users = active_users;
             }
             ServerProtocol::AuthSuccess { user, timestamp: _ } => {
                 self.db = Some(local_db::init(&user.username).await?);
                 self.contacts = local_db::get_contacts(self.get_db()?)
                     .await?
                     .into_iter()
-                    .zip(repeat(relay_common::ConnectionStatus::Offline))
-                    .map(|x| (x.0.id, x))
+                    .map(|x| (x.id, x))
                     .collect();
                 local_db::save_contact(user.clone(), self.get_db()?).await?;
                 let mut t = Box::new(TextArea::default());
@@ -335,9 +331,7 @@ impl App {
                     self.conversations.insert(0, conversation);
                 } else {
                     for u in local_db::get_contacts(self.get_db()?).await?.into_iter() {
-                        self.contacts
-                            .entry(u.id)
-                            .or_insert((u, relay_common::ConnectionStatus::Offline));
+                        self.contacts.entry(u.id).or_insert(u);
                     }
 
                     self.conversations.insert(0, (conversation, 1));
@@ -375,8 +369,7 @@ impl App {
                 self.contacts = local_db::get_contacts(self.get_db()?)
                     .await?
                     .into_iter()
-                    .zip(repeat(relay_common::ConnectionStatus::Offline))
-                    .map(|x| (x.0.id, x))
+                    .map(|x| (x.id, x))
                     .collect();
                 if let Screens::Main { scroll, .. } = &mut self.screen {
                     *scroll = scroll.content_length(conversations.len());
@@ -391,7 +384,7 @@ impl App {
                             .contacts
                             .get(&x.id)
                             .and_then(|q| {
-                                let y = q.0.display_name.clone();
+                                let y = q.display_name.clone();
                                 if y.trim().is_empty() { None } else { Some(y) }
                             })
                             .unwrap_or(x.display_name.clone())
@@ -492,9 +485,9 @@ impl App {
             .filter(|x| Some(*x.0) != self.user.as_ref().map(|f| f.id))
             .map(|u| {
                 let display_score =
-                    strsim::jaro_winkler(&u.1.0.display_name.to_string().to_lowercase(), query);
+                    strsim::jaro_winkler(&u.1.display_name.to_string().to_lowercase(), query);
                 let name_score =
-                    strsim::jaro_winkler(&u.1.0.username.to_string().to_lowercase(), query);
+                    strsim::jaro_winkler(&u.1.username.to_string().to_lowercase(), query);
                 (u, display_score.max(name_score))
             })
             .filter(|(_, score)| *score >= thresh)
@@ -667,7 +660,17 @@ impl App {
                         .iter()
                         .filter_map(|x| {
                             if *x.0 != self.user.clone().map(|x| x.id).unwrap_or(Uuid::nil()) {
-                                Some(x.1.into())
+                                Some(
+                                    (
+                                        x.1.clone(),
+                                        if self.online_users.contains(x.0) {
+                                            relay_common::ConnectionStatus::Online
+                                        } else {
+                                            relay_common::ConnectionStatus::Offline
+                                        },
+                                    )
+                                        .into(),
+                                )
                             } else {
                                 None
                             }
@@ -935,7 +938,8 @@ impl App {
         active: &Option<Uuid>,
         bar: &mut ScrollbarState,
         conv_height: &mut usize,
-        contacts: &HashMap<Uuid, (User, relay_common::ConnectionStatus)>,
+        contacts: &HashMap<Uuid, User>,
+        online_users: &HashSet<Uuid>,
     ) {
         let [scrollbar_area, _, content_area] = Layout::horizontal([
             Constraint::Length(1),
@@ -982,23 +986,22 @@ impl App {
                                 conv.0.users.first().map(|x| x.id)
                             };
                             let display = sender_id
-                                .and_then(|s| contacts.get(&s).map(|x| x.0.display_name.clone()))
+                                .and_then(|s| contacts.get(&s).map(|x| x.display_name.clone()))
                                 .unwrap_or(String::new());
                             let username = format!(
                                 "@{}",
                                 sender_id
-                                    .and_then(|s| {
-                                        contacts.get(&s).map(|x| x.0.username.clone())
-                                    })
+                                    .and_then(|s| { contacts.get(&s).map(|x| x.username.clone()) })
                                     .unwrap_or(String::new())
                             );
 
                             let activity = sender_id
-                                .and_then(|s| {
-                                    contacts.get(&s).map(|c| match c.1 {
-                                        relay_common::ConnectionStatus::Offline => " ⦾".gray(),
-                                        relay_common::ConnectionStatus::Online => " ⦿".green(),
-                                    })
+                                .map(|s| {
+                                    if !online_users.contains(&s) {
+                                        " ⦾".gray()
+                                    } else {
+                                        " ⦿".green()
+                                    }
                                 })
                                 .unwrap_or(Span::default());
 
@@ -1153,7 +1156,8 @@ impl App {
         frame: &mut Frame,
         messages: &[Message],
         focused: bool,
-        contacts: &HashMap<Uuid, (User, relay_common::ConnectionStatus)>,
+        contacts: &HashMap<Uuid, User>,
+        online: &HashSet<Uuid>,
         area: Rect,
         logged_in_id: Uuid,
         scroll: &mut ScrollbarState,
@@ -1163,13 +1167,13 @@ impl App {
         let active: Vec<Span> = contacts
             .values()
             .filter_map(|cont| {
-                if cont.1 == relay_common::ConnectionStatus::Offline {
+                if online.contains(&cont.id) {
                     None
                 } else {
-                    if cont.0.display_name.is_empty() {
-                        Some(cont.0.username.clone().italic())
+                    if cont.display_name.is_empty() {
+                        Some(format!("@{}", cont.username).italic())
                     } else {
-                        Some(cont.0.display_name.clone().into())
+                        Some(cont.display_name.clone().into())
                     }
                 }
             })
@@ -1227,9 +1231,9 @@ impl App {
                         let sender = contacts
                             .get(&mes.sender_id)
                             .map(|user_id| {
-                                let display = user_id.0.display_name.trim();
+                                let display = user_id.display_name.trim();
                                 if display.is_empty() {
-                                    format!("@{}", user_id.0.username)
+                                    format!("@{}", user_id.username)
                                 } else {
                                     display.to_string()
                                 }
@@ -1343,6 +1347,7 @@ impl App {
                     scroll,
                     conv_height,
                     &self.contacts,
+                    &self.online_users,
                 );
                 *conv_area = Some(l_rows[0]);
                 Self::draw_name(
@@ -1363,6 +1368,7 @@ impl App {
                     },
                     *focus == FocusPoints::Messages,
                     &self.contacts,
+                    &self.online_users,
                     rows[0],
                     self.user.as_ref().map(|f| f.id).unwrap_or(Uuid::nil()),
                     message_scroll,
@@ -1476,7 +1482,7 @@ impl App {
                 &(self
                     .contacts
                     .values()
-                    .map(|f| f.0.clone())
+                    .map(|f| f.clone())
                     .collect::<Vec<User>>()),
                 &self.conversations,
             );

@@ -510,33 +510,46 @@ impl Popup for PalettePopup {
                         && self.text.lines()[0].trim().is_empty() =>
                 {
                     self.mode = command;
-                    self.all =
-                        match self.mode {
-                            CommandMode::SearchContacts => {
-                                if let Some(u) = &app.user {
-                                    app.contacts
-                                        .iter()
-                                        .filter_map(|x| {
-                                            if *x.0 != u.id { Some(x.1.into()) } else { None }
-                                        })
-                                        .collect()
-                                } else {
-                                    Vec::new()
-                                }
+                    self.all = match self.mode {
+                        CommandMode::SearchContacts => {
+                            if let Some(u) = &app.user {
+                                app.contacts
+                                    .iter()
+                                    .filter_map(|x| {
+                                        if *x.0 != u.id {
+                                            Some(
+                                                (
+                                                    x.1.clone(),
+                                                    if app.online_users.contains(x.0) {
+                                                        relay_common::ConnectionStatus::Online
+                                                    } else {
+                                                        relay_common::ConnectionStatus::Offline
+                                                    },
+                                                )
+                                                    .into(),
+                                            )
+                                        } else {
+                                            None
+                                        }
+                                    })
+                                    .collect()
+                            } else {
+                                Vec::new()
                             }
-                            CommandMode::SearchConvs => {
-                                app.conversations.iter().map(|x| (&x.0).into()).collect()
-                            }
-                            CommandMode::SearchMsgs => app
-                                .messages
-                                .values()
-                                .flatten()
-                                .cloned()
-                                .map(SearchResult::Message)
-                                .collect(),
+                        }
+                        CommandMode::SearchConvs => {
+                            app.conversations.iter().map(|x| (&x.0).into()).collect()
+                        }
+                        CommandMode::SearchMsgs => app
+                            .messages
+                            .values()
+                            .flatten()
+                            .cloned()
+                            .map(SearchResult::Message)
+                            .collect(),
 
-                            CommandMode::Command => unreachable!(),
-                        };
+                        CommandMode::Command => unreachable!(),
+                    };
                     self.results = self.all.clone();
                     self.selection = Some(0);
                 }
@@ -717,7 +730,14 @@ impl Command {
                         .iter()
                         .filter_map(|x| {
                             if *x.0 != user.id {
-                                Some(x.1.into())
+                                Some(SearchResult::from((
+                                    x.1.clone(),
+                                    if app.online_users.contains(x.0) {
+                                        relay_common::ConnectionStatus::Online
+                                    } else {
+                                        relay_common::ConnectionStatus::Offline
+                                    },
+                                )))
                             } else {
                                 None
                             }

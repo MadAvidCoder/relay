@@ -33,7 +33,7 @@ pub trait Popup: Debug {
     fn add_loaded_users(
         &mut self,
         _users: HashMap<Uuid, String>,
-        _contacts: &HashMap<Uuid, (User, relay_common::ConnectionStatus)>,
+        _contacts: &HashMap<Uuid, User>,
         _logged_in: Uuid,
     ) {
     }
