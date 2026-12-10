@@ -1167,7 +1167,7 @@ impl App {
         let active: Vec<Span> = contacts
             .values()
             .filter_map(|cont| {
-                if online.contains(&cont.id) {
+                if !online.contains(&cont.id) || logged_in_id == cont.id {
                     None
                 } else {
                     if cont.display_name.is_empty() {
