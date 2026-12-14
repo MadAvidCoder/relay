@@ -687,7 +687,7 @@ impl App {
                     }));
                 } else if let Event::Key(k) = event
                     && k.is_press()
-                    && k.code == KeyCode::Enter
+                    && (k.code == KeyCode::Enter || (k.code == KeyCode::Char('j') && k.modifiers.contains(KeyModifiers::CONTROL)))
                 {
                     match *focus {
                         FocusPoints::Conversations => {
